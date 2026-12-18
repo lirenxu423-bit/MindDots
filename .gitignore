@@ -1,0 +1,12 @@
+build/
+.DS_Store
+*.app
+*.log
+*.sqlite*
+*.key
+*.pem
+*.p12
+.env*
+.swiftpm/
+.build/
+*.xcuserstate
