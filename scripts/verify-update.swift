@@ -1,5 +1,5 @@
 // Verify the feed and ZIP using only the public key pinned in the built app.
-// Usage: swift scripts/verify-update.swift build/MindMyFiles.app build/dist
+// Usage: swift scripts/verify-update.swift build/MindDots.app build/dist
 import Foundation
 import CryptoKit
 
@@ -33,8 +33,8 @@ let link = item?.elements(forName: "enclosure").first
 let identifier = info["CFBundleIdentifier"] as! String
 let version = info["CFBundleShortVersionString"] as! String
 let build = info["CFBundleVersion"] as! String
-let archive = "MindMyFiles-\(version)-arm64.zip"
-let base = "https://github.com/lirenxu423-bit/MindMyFiles/releases/"
+let archive = "MindDots-\(version)-arm64.zip"
+let base = "https://github.com/lirenxu423-bit/MindDots/releases/"
 require(channel?.elements(forName: "sparkle:bundleIdentifier").first?.stringValue == identifier, "different app")
 require(item?.elements(forName: "sparkle:version").first?.stringValue == build, "build number")
 require(item?.elements(forName: "sparkle:shortVersionString").first?.stringValue == version, "version")

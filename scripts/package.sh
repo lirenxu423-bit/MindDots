@@ -2,11 +2,11 @@
 # Build the DMG and signed update metadata locally. Never export the signing key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=build/MindMyFiles.app
+app=build/MindDots.app
 plist="$app/Contents/Info.plist"
 version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 account=$(plutil -extract CFBundleIdentifier raw "$plist")
-repo="https://github.com/lirenxu423-bit/MindMyFiles"
+repo="https://github.com/lirenxu423-bit/MindDots"
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]
 [[ $(plutil -extract SUFeedURL raw "$plist") == "$repo/releases/latest/download/appcast.xml" ]]
 [[ $(plutil -extract SUPublicEDKey raw "$plist") == "$(build/sparkle/bin/generate_keys --account "$account" -p)" ]] || {
@@ -18,10 +18,10 @@ out=build/dist
 stage=$(mktemp -d "$PWD/build/package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/disk" "$stage/feed"
-ditto "$app" "$stage/disk/MindMyFiles.app"
+ditto "$app" "$stage/disk/MindDots.app"
 ln -s /Applications "$stage/disk/Applications"
-name=MindMyFiles-$version-arm64
-hdiutil create -quiet -fs HFS+ -volname MindMyFiles -srcfolder "$stage/disk" -format UDZO "$stage/$name.dmg"
+name=MindDots-$version-arm64
+hdiutil create -quiet -fs HFS+ -volname MindDots -srcfolder "$stage/disk" -format UDZO "$stage/$name.dmg"
 hdiutil verify -quiet "$stage/$name.dmg"
 ditto -c -k --norsrc --keepParent "$app" "$stage/feed/$name.zip"
 build/sparkle/bin/generate_appcast --account "$account" --maximum-deltas 0 \
