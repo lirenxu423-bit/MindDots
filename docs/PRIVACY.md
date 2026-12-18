@@ -2,9 +2,13 @@
 
 ## Local use · 本机使用
 
-Choose individual folders for read-only indexing. MindMyFiles may save filenames, paths, extracted text, search indexes and learning signals locally. External sources are excluded from automatic cloud excerpts. The app-managed library can also hold original files. Back them up before removing app data.
+Choose individual folders for read-only indexing. MindDots may save filenames, paths, extracted text, search indexes and learning signals locally. External sources are excluded from automatic cloud excerpts. The app-managed library can also hold original files. Back them up before removing app data.
 
 选择具体文件夹后，应用会在本机建立只读索引，可能保存文件名、路径、提取的正文、索引及学习记录。外部来源不参与自动云端短摘。应用管理的资料库里可能有原件，清理应用数据前请先备份。
+
+MindDots keeps the original identifiers so upgrades reuse existing data and settings.
+
+改名后保留原有标识，继续使用已有资料和设置。
 
 - App data and library · 数据与资料库　`~/Library/Application Support/app.mindmyfiles.mac/`
 - Preferences · 偏好设置　`app.mindmyfiles.mac`
