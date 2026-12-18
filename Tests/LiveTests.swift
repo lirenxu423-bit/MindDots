@@ -96,7 +96,7 @@ extension Controller {
         }
         DispatchQueue.main.asyncAfter(deadline:.now()+0.25){
             try! manager.createDirectory(at:a.deletingLastPathComponent(),withIntermediateDirectories:true)
-            try! "MindMyFiles · 本机预览验证".write(to:a,atomically:true,encoding:.utf8)
+            try! "MindDots · 本机预览验证".write(to:a,atomically:true,encoding:.utf8)
         }
     }
 }
