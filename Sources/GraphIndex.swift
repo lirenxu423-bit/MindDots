@@ -187,6 +187,7 @@ extension Relations {
         bridges.sort{(priority.firstIndex(of:$0.1) ?? 9)<(priority.firstIndex(of:$1.1) ?? 9)}
         if file==nil && (anchors.isEmpty || !rule.filters.isEmpty) && bridges.isEmpty{return []}
         let candidates=docs.compactMap{c -> Suggestion? in
+            guard inNavigation(c) else{return nil}
             if exclude.contains(c.id) || c.values("材料类型").contains("索引") || c.title.contains("资料库导航"){return nil}
             let cos=max(0,similarity[c.id] ?? 0)
             if let file {

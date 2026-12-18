@@ -63,7 +63,6 @@ extension Model {
     var virtual:Bool {branch.hasPrefix("@")}
     var discovery:[String] {topics.ranked.filter{!focus.contains($0)}}
     var selectedSidebar:String {
-        if searchActive{return ""}
         return focus.contains(branch) && !virtual ? "pin:"+branch:branch
     }
     var activeFolder:String? {
@@ -97,6 +96,11 @@ extension Model {
     }
     func setPinned(_ key:String,_ value:Bool) {
         guard value != focus.contains(key) else{return}
+        if !value,let r=searchEngine,r.notes.pins.contains(where:{$0.focusKey==key}) {
+            var n=r.notes
+            n.pinnedTopics=n.pins.filter{$0.focusKey != key}
+            r.commit(n)
+        }
         if key.hasPrefix("@搭配:"){learning.pinRule(key,value)}
         if value {focus.append(key);learning.refresh()}
         else {
@@ -163,8 +167,9 @@ extension Model {
             }
         }
         let anchor=anchorFolder
+        let smartCategory=smart && !branch.hasPrefix("@来源:") && !branch.hasPrefix("@文件:")
         func category(_ file:Entry)->String {
-            if useSmart {
+            if smartCategory {
                 let name=insights.labels[file.path] ?? (file.type=="alias" ? "替身与入口":"未索引")
                 return NavKey.tag("分类",name)
             }
@@ -186,7 +191,7 @@ extension Model {
         }
         categoryCounts=[:]
         for e in all {categoryCounts[category(e),default:0]+=1}
-        if (topics.ready || (!useSmart && sub.hasPrefix("@分类:"))) && sub != branch && categoryCounts[sub]==nil {location.sub=branch}
+        if (topics.ready || (!smartCategory && sub.hasPrefix("@分类:"))) && sub != branch && categoryCounts[sub]==nil {location.sub=branch}
         return sub==branch ? all:all.filter{category($0)==sub}
     }
     func toggleGroup(_ id:String){
@@ -197,6 +202,10 @@ extension Model {
     }
 }
 
+extension PinnedTopic {
+    var focusKey:String? {axis.map{NavKey.tag($0,name)}}
+}
+
 struct Sidebar:View {
     @ObservedObject var model:Model
     @ObservedObject var relation:Relations
@@ -204,8 +213,56 @@ struct Sidebar:View {
     @VState private var libraryOpen=false
     @VState private var engineeringOpen=false
     private let colors:[Color]=[.orange,.green,.blue,.purple,.indigo,.pink,.teal]
+    private var r:Relations {relation}
+    @VState private var expanded=Set<String>()
+    private var extraPins:[PinnedTopic] {
+        r.notes.pins.filter{topic in
+            guard let key=topic.focusKey else{return true}
+            return !model.focus.contains(key)
+        }
+    }
+    @VState private var addingTopic = false
+    @VState private var topicDraft = ""
+    func pin(_ name:String, axis:String? = nil) {
+        var next = r.notes
+        next.pinTopic(name, axis:axis)
+        if next.pins != r.notes.pins { r.commit(next) }
+        addingTopic = false
+    }
+    func unpin(_ topic:PinnedTopic) {
+        var next = r.notes
+        next.pinnedTopics = next.pins.filter { $0 != topic }
+        r.commit(next)
+    }
+    var canPin:Bool {
+        let name = squash(topicDraft)
+        return !name.isEmpty && !r.notes.pins.contains { $0.axis == nil && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+    func facet(_ a:String,_ icon:String,_ counts:[String:Int])->some View{
+        DisclosureGroup(isExpanded:Binding(get:{expanded.contains(a)},set:{v in if v{expanded.insert(a)}else{expanded.remove(a)}})){
+            ForEach(counts.keys.sorted{counts[$0]==counts[$1] ? $0.localizedStandardCompare($1) == .orderedAscending:counts[$0]!>counts[$1]!},id:\.self){v in
+                let has=r.rule.filters[a]?.contains(v)==true
+                Button{var q=r.rule;q.toggle(a,v);r.show(q)}label:{
+                    HStack{
+                        Image(systemName:has ? "checkmark.square.fill":"square").foregroundStyle(has ? Color.accentColor:Color.secondary.opacity(0.5))
+                        Text(v).lineLimit(1);Spacer()
+                        Text(String(counts[v] ?? 0)).font(.caption).foregroundStyle(.secondary)
+                    }.contentShape(Rectangle()).frame(height:24)
+                }.buttonStyle(.plain).help(v+" · 全库数量").contextMenu {
+                    let key=NavKey.tag(a,v)
+                    if model.focus.contains(key) {
+                        Button("取消核心关注"){model.setPinned(key,false)}
+                    } else if let topic=r.notes.pins.first(where:{$0.name==v && $0.axis==a}) {
+                        Button("取消固定"){unpin(topic)}
+                    } else { Button("固定到核心关注"){pin(v,axis:a)} }
+                }
+            }
+        }label:{Label(a,systemImage:icon).font(.headline).frame(height:28)}.padding(.horizontal,6)
+    }
     private var focusMenu:some View {
         Menu {
+            Button("固定关键词…"){topicDraft=r.rule.query;addingTopic=true}
+            Divider()
             ForEach(["品牌","项目","主题","品类","渠道","部门"],id:\.self){axis in
                 let keys=model.topics.paths.keys.filter{NavKey.axis($0)==axis}.sorted()
                 if !keys.isEmpty {
@@ -217,6 +274,21 @@ struct Sidebar:View {
             Menu("工程"){ForEach(model.catalog.children[roots[1]] ?? []){entry in pinChoice(entry.path)}}
         } label:{Image(systemName:"plus").frame(width:18,height:18)}
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("添加或取消核心关注")
+                .popover(isPresented:$addingTopic,arrowEdge:.trailing) {
+                    VStack(alignment:.leading,spacing:10) {
+                        Text("固定主题").font(.headline)
+                        TextField("输入常用关键词",text:$topicDraft).textFieldStyle(.roundedBorder)
+                            .onSubmit { if canPin { pin(topicDraft) } }
+                        Text("点击主题即可在本机搜索。也可右键下方标签，固定精确筛选。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        HStack {
+                            Spacer()
+                            Button("取消"){addingTopic=false}.keyboardShortcut(.cancelAction)
+                            Button("固定"){pin(topicDraft)}.disabled(!canPin).keyboardShortcut(.defaultAction)
+                        }
+                    }.frame(width:242).padding(14)
+                }
+
     }
     func pinChoice(_ key:String)->some View {
         let on=model.focus.contains(key)
@@ -267,15 +339,32 @@ struct Sidebar:View {
         if !model.focus.contains(model.branch) && model.branch.hasPrefix(roots[0]+"/"){libraryOpen=true}
         if !model.focus.contains(model.branch) && model.branch.hasPrefix(roots[1]){engineeringOpen=true}
     }
+    private func pinID(_ topic:PinnedTopic)->String {"topic:"+(topic.axis ?? "")+":"+topic.name}
+    private var selection:String {
+        if (!r.rule.home || r.navigationPaths != nil),let key=r.notes.saved.keys.sorted().first(where:{r.notes.saved[$0]==r.savedRule}){return "saved:"+key}
+        if !model.virtual && !r.rule.query.isEmpty {return ""}
+        if model.branch==model.allKey {
+            if let topic=extraPins.first(where:{$0.rule==r.rule}){return pinID(topic)}
+            if r.rule.scope != "全部资料" {return "scope:"+r.rule.scope}
+            if !r.rule.home || !r.rule.chosen.isEmpty || model.sub != model.branch {return ""}
+        }
+        return model.selectedSidebar
+    }
+    private func activate(_ key:String){
+        if let topic=extraPins.first(where:{pinID($0)==key}){r.restoreFilter(topic.rule)}
+        else if key.hasPrefix("scope:"){r.restoreFilter(RuleSet(scope:String(key.dropFirst(6))))}
+        else if key.hasPrefix("saved:"),let rule=r.notes.saved[String(key.dropFirst(6))]{r.restoreFilter(rule)}
+        else {model.chooseMenu(key.hasPrefix("pin:") ? String(key.dropFirst(4)):key)}
+    }
     var body:some View {
         let list=model.discovery
-        let displayed=model.selectedSidebar
+        let displayed=selection
         VStack(spacing:0){
             List(selection:Binding<String?>(get:{displayed},set:{key in
                 guard let key,key != displayed else{return}
                 DispatchQueue.main.async{
-                    guard model.selectedSidebar==displayed else{return}
-                    model.chooseMenu(key.hasPrefix("pin:") ? String(key.dropFirst(4)):key)
+                    guard selection==displayed else{return}
+                    activate(key)
                 }
             })) {
                 Section {
@@ -289,6 +378,11 @@ struct Sidebar:View {
                     ForEach(model.focus,id:\.self){key in
                         shortcut(key,"pin",colors[(model.focus.firstIndex(of:key) ?? 0)%colors.count])
                     }
+                    ForEach(extraPins,id:\.self){topic in
+                        Label(topic.name,systemImage:"pin.fill").lineLimit(1)
+                            .tag(pinID(topic)).help(topic.axis ?? "本机关键词搜索")
+                            .contextMenu{Button("取消固定"){unpin(topic)}}
+                    }
                 } header:{HStack{Text("核心关注");Spacer();focusMenu}.libraryDrop(model,.pin).help("拖到标题可固定单份文件，拖到标签只增加关联")}
                 Section {
                     ForEach(Array(list.prefix(model.moreTopics ? list.count:4)),id:\.self){key in
@@ -300,6 +394,30 @@ struct Sidebar:View {
                         Text(model.topics.ready ? "暂无相近主题":"正在读取索引…").font(.caption).foregroundStyle(.secondary)
                     }
                 } header:{Label("智能发现",systemImage:"sparkles").help("结合资料内容、模型主题和使用偏好推荐。悬停查看依据，右键固定或隐藏。")}
+                Section {
+                    ForEach(r.notes.saved.keys.sorted(),id:\.self){key in
+                        Label(key,systemImage:"folder.badge.gearshape").lineLimit(1).tag("saved:"+key)
+                            .contextMenu{Button("移除已保存的筛选"){var n=r.notes;n.saved[key]=nil;r.commit(n)}}
+                    }
+                } header:{
+                    HStack{
+                        Text("已保存的筛选");Spacer()
+                        Button{r.pane = .save}label:{Image(systemName:"plus").frame(width:18,height:18)}
+                            .buttonStyle(.plain).disabled(r.rule.scope=="已选资料" || (r.rule.home && r.navigationPaths==nil))
+                            .help("保存当前范围和搜索条件").accessibilityLabel("保存当前筛选")
+                    }
+                }
+                Section("筛选"){
+                    DisclosureGroup("标签筛选"){
+                        ForEach(Array(axes.enumerated()),id:\.offset){i,a in
+                            if let counts=r.facets[a],!counts.isEmpty {facet(a,icons[i],counts)}
+                        }
+                    }
+                    Label("最近加入",systemImage:"tray.and.arrow.down").tag("scope:最近加入")
+                    Label("待核对",systemImage:"questionmark.circle").tag("scope:待核对")
+                    Label("智能分析",systemImage:"sparkles").tag("scope:智能分析")
+                    if !r.marked.isEmpty {Label("已选资料",systemImage:"checkmark.circle").badge(r.marked.count).tag("scope:已选资料")}
+                }
                 Section("其他"){
                     Button{relation.pane = .cleanup}label:{Label("清理建议",systemImage:"doc.on.doc")}.buttonStyle(.plain)
                     Button{relation.pane = .coverage}label:{Label("收录范围",systemImage:"list.bullet.rectangle")}.buttonStyle(.plain)

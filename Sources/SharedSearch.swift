@@ -33,7 +33,7 @@ extension Controller {
         if search.searchField.stringValue != q { search.searchField.stringValue=q }
         if model.query != q {model.highlight=nil}
         model.query=q
-        model.filtering=q.isEmpty && relation.rule.chosen.isEmpty && relation.rule.hasFilters
+        model.filtering=q.isEmpty && relation.rule.hasFilters
         model.scope=relation.columnScope
         model.rebuild()
     }
@@ -42,10 +42,8 @@ extension Controller {
         let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if text==relation.rule.query && (browsing || text==model.query) {return}
         relation.typing(text)
-        if !browsing {
-            model.search(text)
-            if !relation.columnScope.isEmpty {model.setSearchScope(relation.columnScope)}
-        }
+        model.search(text)
+        if !relation.columnScope.isEmpty {model.setSearchScope(relation.columnScope)}
     }
     func submitSearch(){
         let r=relation,q=r.rule
@@ -91,14 +89,37 @@ extension Model {
 }
 
 extension Relations {
+    var savedRule:RuleSet {
+        var value=rule
+        value.chosen=""
+        if let m=columnModel,navigationPaths != nil {
+            value.savedBranch=m.branch
+            value.savedSub=m.sub
+        }
+        if !columnScope.isEmpty {value.savedScope=columnScope}
+        return value
+    }
+    func restoreFilter(_ preset:RuleSet){
+        guard let m=columnModel else{return}
+        m.choose(preset.savedBranch ?? m.allKey)
+        if let sub=preset.savedSub,sub != m.branch {
+            if m.supportsSmart {m.smart=sub.hasPrefix("@分类:")}
+            m.choose(sub,subfolder:true)
+        }
+        var value=preset
+        value.savedBranch=nil;value.savedSub=nil;value.savedScope=nil
+        rule=value
+        columnScope=preset.savedScope ?? ""
+        changed?()
+    }
     // Only local name/path matches. These rows never enter docs, ingestion or cloud snippets.
     var extraFiles:[Clip] {
-        guard let m=columnModel,rule.globalQuery,!rule.asking else{return []}
+        guard let m=columnModel,!rule.asking,rule.globalQuery || (navigationPaths != nil && rule.home) else{return []}
         let terms=rule.terms
-        guard !terms.isEmpty else{return []}
+        guard !terms.isEmpty || navigationPaths != nil else{return []}
         var known=Set(docs.map(\.id))
         return m.catalog.items.compactMap{e in
-            guard terms.allSatisfy(e.searchKey.contains),known.insert(e.identity.isEmpty ? e.path:e.identity).inserted else{return nil}
+            guard navigationPaths?.contains(e.path) != false,terms.allSatisfy(e.searchKey.contains),known.insert(e.identity.isEmpty ? e.path:e.identity).inserted else{return nil}
             return Clip(e:e,raw:Extracted(stamp:"",text:"",prior:""),key:e.searchKey)
         }
     }
@@ -120,6 +141,10 @@ extension Relations {
     var sharedFiles:[Clip] {fullBoardData.list}
     var boardData:BoardData {
         var data=fullBoardData
+        if let m=columnModel,navigationPaths != nil,data.focus==nil {
+            let title=m.itemTitle(m.sub)
+            data.header=rule.home ? title:title+" › "+data.header
+        }
         guard !columnScope.isEmpty && !rule.home else{return data}
         data.branches=data.branches.compactMap{branch in
             var b=branch

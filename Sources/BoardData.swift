@@ -17,7 +17,6 @@ struct BoardOptions {
         else {pick=BoardPick(branch:branch,id:id,only:pick?.only ?? false)}
     }
     @Published var options=BoardOptions()
-    @Published var collapsedSide=false
     var previous=[String:BoardOptions]()
     func transition(_ old:RuleSet,_ next:RuleSet){
         inspectID=nil;pick=nil

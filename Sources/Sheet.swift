@@ -41,7 +41,7 @@ struct Sheet:View {
         HStack{
             Spacer()
             Button("保存"){
-                var n=r.notes,rule=r.rule;rule.chosen=""
+                var n=r.notes;let rule=r.savedRule
                 n.saved[squash(value)]=rule;r.commit(n);r.pane=nil
             }.buttonStyle(.borderedProminent).disabled(squash(value).isEmpty || r.notes.saved[squash(value)] != nil)
         }

@@ -136,6 +136,10 @@ struct RuleSet:Codable,Equatable{
     var query=""
     var scope="全部资料"
     var chosen=""
+    // Present only in saved presets. Older saved searches use the whole library.
+    var savedBranch:String?
+    var savedSub:String?
+    var savedScope:String?
     var pathOrder:[String]?
     var intent:Bool?
     mutating func toggle(_ a:String,_ v:String){

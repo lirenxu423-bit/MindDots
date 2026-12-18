@@ -38,7 +38,7 @@ extension Controller {
         search.searchField.stringValue=""
         let next=e.origin.map{Location(branch:$0.key,sub:$0.key)} ?? Location(branch:parts.prefix(2).joined(separator:"/"),sub:parts.prefix(3).joined(separator:"/"))
         if model.location != next {model.stack.append(model.location);model.future=[]}
-        model.highlight=nil;model.query="";model.scope="";model.location=next;model.rebuild()
+        model.exitFilter();model.highlight=nil;model.query="";model.scope="";model.location=next;model.rebuild()
         model.collapsedGroups.remove(e.parent)
         model.highlight=e.path;model.revealSerial+=1
         if split.splitViewItems[0].isCollapsed{split.splitViewItems[0].isCollapsed=false}

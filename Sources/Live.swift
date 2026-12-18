@@ -127,7 +127,7 @@ extension Model {
         let parts=e.path.split(separator:"/")
         let next=Location(branch:parts.prefix(2).joined(separator:"/"),sub:e.path)
         if location != next {stack.append(location);future.removeAll()}
-        location=next;query="";scope="";rebuild()
+        exitFilter();location=next;query="";scope="";rebuild()
         visit(e)
     }
     func validURL(_ item:Entry)->URL? {

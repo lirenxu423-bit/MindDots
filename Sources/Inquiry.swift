@@ -63,7 +63,9 @@ enum Inquiry {
     }
 }
 @MainActor extension Relations {
-    var digest:String {signature(["inquiry-v5-pages",indexID,rule.query,prefs.excluded,prefs.askFolder ?? "",String(prefs.limit)].joined(separator:"|"))}
+    var digest:String {
+        let scope=navigationPaths.map{signature($0.sorted().joined(separator:"\n"))} ?? ""
+        return signature(["inquiry-v5-pages",indexID+scope,rule.query,prefs.excluded,prefs.askFolder ?? "",String(prefs.limit)].joined(separator:"|"))}
     func clearSearchCache(){
         stopQuestion();cached=[:];write("intent-cache-v1",cached);resetQuestion()
     }
@@ -80,7 +82,7 @@ enum Inquiry {
     }
     func localAnswer(){
         guard rule.asking,!searching,findings?.cloudPlan != true else{return}
-        findings=Intent.retrieve(rule.query,docs,similarity)
+        findings=Intent.retrieve(rule.query,docs.filter(inNavigation),similarity)
     }
     func ask(force:Bool=false){
         if !rule.asking && !rule.query.isEmpty {show(RuleSet(query:rule.query,intent:true))}
@@ -107,12 +109,12 @@ enum Inquiry {
                 try self.validate(run)
                 guard (1...100).contains(plan.goal.count),plan.terms.count<=18,plan.checks.count<=8,
                       plan.checks.allSatisfy({$0.count<120}) else{throw AtlasError("任务拆解格式异常")}
-                self.progress="检索全库并核对候选…"
+                self.progress="检索当前范围并核对候选…"
                 let signals:[String:Float]=await withCheckedContinuation{ c in
                     self.semantic.search(question+" "+plan.terms.joined(separator:" "),source:""){c.resume(returning:$0)}
                 }
                 try self.validate(run)
-                var answer=Intent.retrieve(question,self.docs,signals,plan)
+                var answer=Intent.retrieve(question,self.docs.filter(self.inNavigation),signals,plan)
                 guard self.digest==stamp else{throw AtlasError("范围已变更，请重新提交")}
                 let map=Dictionary(uniqueKeysWithValues:self.docs.map{($0.id,$0)})
                 var snippets=[Brief](),ids=[String]()

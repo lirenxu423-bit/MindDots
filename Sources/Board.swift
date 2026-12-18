@@ -71,7 +71,7 @@ struct AtlasBoard:View {
     func tools(_ data:BoardData,_ scene:BoardScene)->some View{
         VStack(spacing:8){
             HStack(spacing:10){
-                Button{state.collapsedSide.toggle()}label:{Image(systemName:"sidebar.left")}.help("显示或隐藏图谱侧栏").buttonStyle(.plain)
+                if scene.anchor==nil {GraphPresentation(r:r)}
                 if let d=scene.anchor {
                     Button{state.pick=nil}label:{Image(systemName:"xmark.circle.fill")}
                         .buttonStyle(.plain).help("清除选择 · Esc").accessibilityLabel("清除选择")
@@ -85,7 +85,6 @@ struct AtlasBoard:View {
                     Button("查看详情"){state.inspectID=d.id}.fixedSize()
                     Spacer(minLength:0)
                 } else {
-                    Text("关联全景").font(.system(size:16,weight:.semibold))
                     Text("\(data.total) 份").foregroundStyle(.secondary).monospacedDigit()
                         .help("按原件去重 · 当前范围内直接匹配 \(data.direct) 份，其余为提及或参考")
                     Spacer(minLength:2)
@@ -122,7 +121,7 @@ struct AtlasBoard:View {
                     ForEach(Array(steps.enumerated()),id:\.offset){i,step in
                         if i>0{Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.tertiary)}
                         if i+1==steps.count && data.focus==nil {Text(step.0).lineLimit(1)}
-                        else{Button(step.0){r.show(step.1)}.buttonStyle(.link).lineLimit(1)}
+                        else{Button(step.0){if i==0 {model.chooseMenu(model.allKey)} else {r.show(step.1)}}.buttonStyle(.link).lineLimit(1)}
                     }
                     if let file=data.focus{
                         Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.tertiary)
@@ -248,7 +247,7 @@ struct AtlasBoard:View {
             } else {
             Button{
                 if let d=data.focus{state.inspectID=d.id}
-                else if !r.rule.home {r.show(RuleSet())}
+                else {model.chooseMenu(model.allKey)}
             }label:{
                 HStack(spacing:9){
                     Image(systemName:data.focus==nil ? "square.stack.3d.up":"doc.text").foregroundStyle(Color.accentColor)

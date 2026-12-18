@@ -8,6 +8,8 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     @Published var readingImages=false
     @Published var progressOCR=""
     @Published var columnScope=""
+    @Published var navigationPaths:Set<String>? {didSet{networkCache=nil}}
+    func inNavigation(_ d:Clip)->Bool {navigationPaths?.contains(d.e.path) ?? true}
     private var rendered:(String,Int,BoardData)?
     var networkCache:GraphData? {didSet{rendered=nil}}
     let board=BoardState()
@@ -56,9 +58,10 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     var visible:[Clip]{
         if rule.asking {
             let map=Dictionary(uniqueKeysWithValues:docs.map{($0.id,$0)})
-            return findings?.notes.compactMap{map[$0.id]} ?? []
+            return findings?.notes.compactMap{map[$0.id]}.filter(inNavigation) ?? []
         }
         let result=searchableFiles.filter{d in
+            guard inNavigation(d) else{return false}
             switch rule.scope {
             case "最近加入":if d.raw.first==nil{return false}
             case "待核对":if !d.needsReview{return false}

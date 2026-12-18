@@ -37,10 +37,34 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         h.sizingOptions=[]
         return h
     }()
+    private var columnItems=[NSSplitViewItem]()
+    private lazy var graphItem=NSSplitViewItem(viewController:browser)
+    private var middleWidth:CGFloat=255
+    // Keep the sidebar controller, selection, expansion and scroll position alive.
+    private func swapContent(graph:Bool){
+        let splitView=split.splitView
+        let width=sidebarWidth()
+        if graph {
+            columnItems=Array(split.splitViewItems.dropFirst())
+            middleWidth=columnItems[0].viewController.view.frame.width
+            for item in columnItems.reversed(){split.removeSplitViewItem(item)}
+            split.addSplitViewItem(graphItem)
+        } else {
+            split.removeSplitViewItem(graphItem)
+            for item in columnItems {split.addSplitViewItem(item)}
+        }
+        splitView.layoutSubtreeIfNeeded()
+        if width>0 {splitView.setPosition(width,ofDividerAt:0)}
+        if !graph {splitView.setPosition(width+middleWidth+splitView.dividerThickness,ofDividerAt:1)}
+    }
+    private func sidebarWidth()->CGFloat {
+        guard let first=split.splitViewItems.first,!first.isCollapsed else{return 0}
+        return first.viewController.view.frame.width
+    }
     func browserNav(){
         guard browsing else{return}
-        previousItem?.isEnabled = !relation.stack.isEmpty
-        nextItem?.isEnabled = !relation.forward.isEmpty
+        previousItem?.isEnabled = !relation.stack.isEmpty || !model.stack.isEmpty || model.searchActive
+        nextItem?.isEnabled = !relation.forward.isEmpty || !model.future.isEmpty
         if !composingText && search.searchField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) != relation.rule.query {
             search.searchField.stringValue=relation.rule.query
         }
@@ -54,10 +78,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         guard !browsing else{return}
         let frame=window.frame
         browsing=true;model.hoveredFile=nil
-        if toolbar.items.first?.itemIdentifier == .toggleSidebar {
-            toolbar.removeItem(at:1);toolbar.removeItem(at:0)
-        }
-        window.contentViewController=browser
+        swapContent(graph:true)
         window.setFrame(frame,display:false)
         window.contentView?.layoutSubtreeIfNeeded()
         browserNav()
@@ -84,18 +105,13 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     @objc func showColumns(){
         pendingGraph=nil
         mode.selectedSegment=0
-        if split.splitViewItems.first?.isCollapsed==true {split.splitViewItems.first?.isCollapsed=false}
         guard browsing else{return}
         browsing=false
         if !testing {UserDefaults.standard.set(false,forKey:"Relations6")}
         let frame=window.frame
         model.hoveredFile=nil
         syncColumns()
-        window.contentViewController=split
-        if toolbar.items.first?.itemIdentifier != .toggleSidebar {
-            toolbar.insertItem(withItemIdentifier:.toggleSidebar,at:0)
-            toolbar.insertItem(withItemIdentifier:.sidebarTrackingSeparator,at:1)
-        }
+        swapContent(graph:false)
         window.setFrame(frame,display:false)
         window.contentView?.layoutSubtreeIfNeeded()
     }
@@ -141,10 +157,12 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         configureTools()
         relation.navChanged={ [weak self] in
             guard let self,self.browsing else{return}
-            self.previousItem?.isEnabled = !self.relation.stack.isEmpty
-            self.nextItem?.isEnabled = !self.relation.forward.isEmpty
+            self.browserNav()
         }
-        relation.changed={ [weak self] in self?.browserNav() }
+        relation.changed={ [weak self] in
+            guard let self else{return}
+            self.syncColumns()
+        }
         if !testing || args.contains("--test-index") {model.indexed={ [weak self] rows in self?.relation.update(rows) }}
         if !testing {
             for folder in roots {
@@ -338,8 +356,8 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     }
     @objc func find(){search.beginSearchInteraction()}
     @objc func refresh(){model.refresh()}
-    @objc func back(){if browsing {relation.history(true)}else{model.history(back:true)}}
-    @objc func forward(){if browsing {relation.history(false)}else{model.history(back:false)}}
+    @objc func back(){if browsing && !relation.stack.isEmpty {relation.history(true)}else{model.history(back:true)}}
+    @objc func forward(){if browsing && !relation.forward.isEmpty {relation.history(false)}else{model.history(back:false)}}
     @objc func submit(){
         guard let event=NSApp.currentEvent,event.type == .keyDown,[36,76].contains(event.keyCode),
               !composingText else{return}

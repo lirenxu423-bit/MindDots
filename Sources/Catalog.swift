@@ -228,7 +228,12 @@ struct Catalog {
     var tests:[String]=[]
     var searchActive:Bool {!query.isEmpty || filtering}
     func exitFilter(){
-        if filtering {searchEngine?.show(RuleSet())}
+        if let r=searchEngine {
+            r.rule=RuleSet()
+            r.columnScope=""
+            r.board.pick=nil
+            r.board.inspectID=nil
+        }
     }
     var branch:String {location.branch}
     var sub:String {location.sub}
@@ -318,16 +323,19 @@ struct Catalog {
     func scopeKey(_ entry:Entry)->String {entry.searchScope}
     func rebuild(){
         scopes=[:]
-        var results:[Entry]
+        // Finder-style directory browsing has always allowed a fresh global search.
+        // A virtual topic, favorite list or source remains an explicit constraint.
+        let constrained = (virtual || query.isEmpty) && ((branch != NavKey.everywhere && branch != allKey) || sub != branch)
+        let base = virtual ? virtualItems():catalog.items.filter{$0.path.hasPrefix(sub+"/")}
+        let paths:Set<String>? = constrained ? Set(base.map(\.path)):nil
+        if let r=searchEngine,r.navigationPaths != paths {r.navigationPaths=paths}
+        var results=base
         if searchActive {
             results=matchingEntries()
+            if let paths {results.removeAll{!paths.contains($0.path)}}
             for entry in results {scopes[scopeKey(entry), default:0]+=1}
             if scopes[scope]==nil && searchEngine?.rule.query != query {scope=""}
             if !scope.isEmpty {results=results.filter{scopeKey($0)==scope}}
-        } else if virtual {
-            results=virtualItems()
-        } else {
-            results=catalog.items.filter{$0.path.hasPrefix(sub+"/")}
         }
         let key=[branch,sub,query,scope]
         if key != lastGroupsKey {collapsedGroups=[];lastGroupsKey=key}
