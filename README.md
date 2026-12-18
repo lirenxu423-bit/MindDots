@@ -1,17 +1,19 @@
-<p align="center"><img src="docs/icon.png" width="108" alt="MindMyFiles icon"></p>
-<h1 align="center">MindMyFiles</h1>
-<p align="center"><strong>Start your next proposal with the work you already did.</strong></p>
+<p align="center"><img src="docs/icon.png" width="108" alt="MindDots icon"></p>
+<h1 align="center">MindDots</h1>
+<p align="center"><strong>Connect the dots. Discover more.</strong></p>
 <p align="center">macOS 26+ · Apple silicon · Swift · Simplified Chinese interface · <a href="README.zh-CN.md">简体中文</a></p>
 
-**Keep files where they are. Find them by the job you need to do today.** MindMyFiles indexes the folders you choose on your Mac. Local rules connect names, paths and extracted text. Optional **AI self-improvement** lets DeepSeek periodically review how you use the library. Your Mac tests proposed changes to grouping and ranking before applying them.
+**Start with one proposal. Recover the whole project.** MindDots (formerly MindMyFiles) is a local-first file search app for macOS. Choose folders and it indexes names, paths and extracted text. A visual graph connects briefs, proposals and reviews across folders. Click a label to see why two documents belong together. Your files stay where they are.
 
-[Download for Mac](https://github.com/lirenxu423-bit/MindMyFiles/releases/download/v9.6/MindMyFiles-9.6-arm64.dmg) · [Try the example](#follow-one-proposal) · [How the AI adapts](#how-the-ai-adapts) · [Privacy](docs/PRIVACY.md)
+**Your categories can evolve with your work.** With optional AI self-improvement, DeepSeek periodically suggests changes to classification and ranking based on usage patterns. Your Mac tests the rules against your library before applying them. You can inspect and undo changes.
+
+[Download for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.7/MindDots-9.7-arm64.dmg) · [Try the example](#follow-one-proposal) · [How the AI adapts](#how-the-ai-adapts) · [Privacy](docs/PRIVACY.md)
 
 ## Why I built it
 
 I had a launch proposal due the next morning. I remembered a campaign where plenty of people claimed a coupon but far fewer redeemed it in store. I needed the plan, the results and an idea from another brand. Three things slowed me down in Finder.
 
-| Where I got stuck | What MindMyFiles does |
+| Where I got stuck | What MindDots does |
 | --- | --- |
 | I filed by client. Now I need everything for one channel, including a brief in Downloads and an attachment saved elsewhere. | Index selected folders automatically. View the same original by brand, project or channel without making copies or tagging each file. |
 | I remembered the outcome but forgot the filename. | Search extracted text, jump to a page or worksheet where supported, or let optional DeepSeek turn a task into terms for local retrieval. |
@@ -19,13 +21,13 @@ I had a launch proposal due the next morning. I remembered a campaign where plen
 
 ## Follow one proposal
 
-![MindMyFiles 9.6 showing the selected coffee proposal, related launch materials and a reference from another brand](docs/preview.png)
+![MindDots 9.7 showing the selected coffee proposal, related launch materials and a reference from another brand](docs/preview.png)
 
 Start with the blue coffee proposal. Its brand links lead to a brief, a checklist and a review recording **240 coupon claims and 72 in-store redemptions**. The pink reference points across brands to a tea campaign on the same channel. Its review suggests including a store map. Now the next brief has two concrete questions. How can customers find the store more easily? How will we measure redemption?
 
 The brands and numbers are fictional. Try the [12 sample files](Samples) locally without an API key.
 
-1. Extract the [source archive](https://github.com/lirenxu423-bit/MindMyFiles/archive/refs/tags/v9.6.zip) and select its **Samples** folder using **选择文件夹**.
+1. Extract the [source archive](https://github.com/lirenxu423-bit/MindDots/archive/refs/tags/v9.7.zip) and select its **Samples** folder using **选择文件夹**.
 2. Search for **青岚咖啡**. Our test found five files. Clear the query and select **青岚咖啡_春季上新_小红书方案** in **关联图谱**. The graph shows five related files, including a cross-brand reference. Click a reason to inspect the connection.
 3. Use **＋** under **核心关注** to pin the brand **青岚咖啡**. Select it and search for **方案**. Switch to **三栏浏览**. Both views keep the same sidebar, topic, query and filters. Save a filter to reuse it as new files arrive.
 
@@ -50,11 +52,13 @@ For example, a topic with only five distinct files stays in its existing group e
 - **Your index.** Choose folders on first launch or skip setup. The app watches selected folders while running, rescans periodically and refreshes on launch. It does not scan the entire Mac by default or sign in to chat services to fetch attachments. Hidden folders, caches, some sensitive files and unsupported formats are skipped. Text extraction depends on the file type.
 - **The app.** The GitHub build checks daily for signed releases and asks before installation by default. A source commit alone does not trigger an update.
 
-## [Download MindMyFiles 9.6 for Mac](https://github.com/lirenxu423-bit/MindMyFiles/releases/download/v9.6/MindMyFiles-9.6-arm64.dmg)
+## [Download MindDots 9.7 for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.7/MindDots-9.7-arm64.dmg)
 
-**Apple silicon · macOS 26 or later · Simplified Chinese UI** · [Release notes and checksums](https://github.com/lirenxu423-bit/MindMyFiles/releases/latest)
+**Apple silicon · macOS 26 or later · Simplified Chinese UI** · [Release notes and checksums](https://github.com/lirenxu423-bit/MindDots/releases/latest)
 
-Open the DMG, drag MindMyFiles to Applications, eject the disk, then launch the installed app. This build is ad-hoc signed and **not notarized by Apple**. macOS may block first launch. If so, use the local build instructions below. No API key is needed to try the sample files.
+**Already using MindMyFiles?** Right-click the menu bar folder and choose **检查更新…** to upgrade in place. Keep your library and preferences without installing a second copy.
+
+For a new installation, open the DMG, drag MindDots to Applications, eject the disk, then launch the installed app. This build is ad-hoc signed and **not notarized by Apple**. macOS may block first launch. If so, use the local build instructions below. No API key is needed to try the sample files.
 
 The distributed app uses [Sparkle](https://sparkle-project.org/) to check for updates daily. Right-click the menu bar icon and choose **检查更新…** to check now or **软件更新** to adjust automatic checks and opt into automatic installation. Both the feed and update ZIP are signed. [How updates work](docs/UPDATES.md)
 
@@ -64,7 +68,7 @@ Use an Apple silicon Mac running macOS 26 or later, with Xcode or Command Line T
 
 ```sh
 bash build.sh
-open build/MindMyFiles.app
+open build/MindDots.app
 ```
 
 The default build runs locally without the updater. This preview has no Developer ID signature or Apple notarization. The app uses the macOS menu bar. No API key is needed for the walkthrough.
