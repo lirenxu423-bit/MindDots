@@ -20,6 +20,18 @@ extension Controller {
             m.updateTopics(r.docs)
             m.chooseMenu(NavKey.everywhere)
             guard r.docs.count == 12, r.docs.allSatisfy({$0.e.isExternal}) else { print("FAIL sample library",r.docs.count); exit(42) }
+            let brand=NavKey.tag("品牌","青岚咖啡")
+            m.focus=[brand,NavKey.tag("品牌","星屿茶社")]
+            m.chooseMenu(brand)
+            search.searchField.stringValue="方案"
+            updateSearch()
+            let paths=Set(m.groups.flatMap{$0.files.map(\.path)})
+            showRelations()
+            guard !paths.isEmpty,m.selectedSidebar==brand,Set(r.boardData.list.map(\.e.path))==paths else {print("FAIL pinned search to graph");exit(50)}
+            showColumns()
+            guard m.selectedSidebar==brand,m.query=="方案",m.count==paths.count else {print("FAIL pinned search to columns");exit(51)}
+            print("PASS pinned brand with search across modes",paths.count)
+            m.chooseMenu(NavKey.everywhere)
             m.search("青岚咖啡")
             guard m.count >= 3 else { print("FAIL sample retrieval"); exit(43) }
             print("PASS sample library, local results", m.count)
@@ -27,6 +39,8 @@ extension Controller {
             showRelations()
             r.graphMode = true
             r.board.display(0)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
             Task { @MainActor in
                 try? await Task.sleep(for:.milliseconds(850))
                 let data = r.boardData
