@@ -1,17 +1,56 @@
 <p align="center"><img src="docs/icon.png" width="108" alt="MindMyFiles icon"></p>
 <h1 align="center">MindMyFiles</h1>
-<p align="center"><strong>Find the work you remember, even when you’ve forgotten the filename.</strong></p>
+<p align="center"><strong>Start your next proposal with the work you already did.</strong></p>
 <p align="center">macOS 26+ · Apple silicon · Swift · Simplified Chinese interface · <a href="README.zh-CN.md">简体中文</a></p>
 
-You saved a proposal by client. Six months later, you need it by campaign, along with the brief, the review and the version you actually sent. They live in different folders, and three of them say “final”.
+**Keep files where they are. Find them by the job you need to do today.** MindMyFiles indexes the folders you choose on your Mac. Local rules connect names, paths and extracted text. Optional **AI self-improvement** lets DeepSeek periodically review how you use the library. Your Mac tests proposed changes to grouping and ranking before applying them.
 
-MindMyFiles indexes folders you choose, groups related material and shows why files belong together. Leave the originals where they are. Open any result in Finder when you need the file.
+[Download for Mac](https://github.com/lirenxu423-bit/MindMyFiles/releases/download/v9.6/MindMyFiles-9.6-arm64.dmg) · [Try the example](#follow-one-proposal) · [How the AI adapts](#how-the-ai-adapts) · [Privacy](docs/PRIVACY.md)
 
-![MindMyFiles relationship view with a proposal selected and related files grouped by purpose](docs/preview.png)
+## Why I built it
 
-*Captured from the app using the 12 fictional documents in [Samples](Samples).*
+I had a launch proposal due the next morning. I remembered a campaign where plenty of people claimed a coupon but far fewer redeemed it in store. I needed the plan, the results and an idea from another brand. Three things slowed me down in Finder.
 
-## [Download MindMyFiles 9.5 for Mac](https://github.com/lirenxu423-bit/MindMyFiles/releases/download/v9.5/MindMyFiles-9.5-arm64.dmg)
+| Where I got stuck | What MindMyFiles does |
+| --- | --- |
+| I filed by client. Now I need everything for one channel, including a brief in Downloads and an attachment saved elsewhere. | Index selected folders automatically. View the same original by brand, project or channel without making copies or tagging each file. |
+| I remembered the outcome but forgot the filename. | Search extracted text, jump to a page or worksheet where supported, or let optional DeepSeek turn a task into terms for local retrieval. |
+| I found three “final” decks and still had to reconstruct the project. | See why each file is connected. Compare the recommended version, last edit and confirmed final. Preview a result or reveal the original in Finder. |
+
+## Follow one proposal
+
+![MindMyFiles 9.6 showing the selected coffee proposal, related launch materials and a reference from another brand](docs/preview.png)
+
+Start with the blue coffee proposal. Its brand links lead to a brief, a checklist and a review recording **240 coupon claims and 72 in-store redemptions**. The pink reference points across brands to a tea campaign on the same channel. Its review suggests including a store map. Now the next brief has two concrete questions. How can customers find the store more easily? How will we measure redemption?
+
+The brands and numbers are fictional. Try the [12 sample files](Samples) locally without an API key.
+
+1. Extract the [source archive](https://github.com/lirenxu423-bit/MindMyFiles/archive/refs/tags/v9.6.zip) and select its **Samples** folder using **选择文件夹**.
+2. Search for **青岚咖啡**. Our test found five files. Clear the query and select **青岚咖啡_春季上新_小红书方案** in **关联图谱**. The graph shows five related files, including a cross-brand reference. Click a reason to inspect the connection.
+3. Use **＋** under **核心关注** to pin the brand **青岚咖啡**. Select it and search for **方案**. Switch to **三栏浏览**. Both views keep the same sidebar, topic, query and filters. Save a filter to reuse it as new files arrive.
+
+## How the AI adapts
+
+Imagine your work shifts from pitching to measuring campaigns. You start opening reviews alongside execution checklists. With learning enabled, the app can discover that pairing from repeated use. Optional DeepSeek reflection also checks whether your topic list still fits the work you do.
+
+| Stage | What happens |
+| --- | --- |
+| Observe locally | Count changes to the collection, recent visits, favorites, results opened after a search and any corrections. |
+| Review periodically | Check for changes weekly and review the structure monthly. Deduplicate eligible files locally. Skip cloud calls for fewer than three eligible samples or an unchanged scheduled summary. |
+| Propose changes | DeepSeek receives filtered group statistics and a list of options. It can **promote a topic, split a broad group, merge overlapping groups or fade a dormant topic**. Reflection excludes raw text, file paths and individual queries. |
+| Test on your Mac | Simulate the changes against your library. Protect core topics and locked classifications. A split needs at least eight distinct files. A merge requires at least 80% overlap. Apply up to three changes per round, possibly none. |
+| Check the outcome | Compare the week before a change with the next two weeks using search-to-open rates and corrections. If each week has at least ten searches and both later weeks meet the regression criteria, roll back and pause reflection. |
+
+For example, a topic with only five distinct files stays in its existing group even if the model recommends a split. Open **设置 → 自主学习 → 反思报告** to see accepted and withheld changes. Use **回退反思策略** to undo a policy. The app adjusts classification and ranking rules. Files stay in place and model weights stay unchanged.
+
+**Cloud reflection is off by default.** It requires your own DeepSeek key, local learning, automatic adjustments, cloud search and an eligible scope. Enable **DeepSeek 自主反思** separately. Question-only mode blocks reflection. External folders are excluded from automatic cloud excerpts, so the sample walkthrough demonstrates local features. API fees may apply. [Privacy settings](docs/PRIVACY.md) · [Decision thresholds](Sources/ReflectionPlan.swift) · [Local validation](Sources/Reflection.swift)
+
+## What updates automatically?
+
+- **Your index.** Choose folders on first launch or skip setup. The app watches selected folders while running, rescans periodically and refreshes on launch. It does not scan the entire Mac by default or sign in to chat services to fetch attachments. Hidden folders, caches, some sensitive files and unsupported formats are skipped. Text extraction depends on the file type.
+- **The app.** The GitHub build checks daily for signed releases and asks before installation by default. A source commit alone does not trigger an update.
+
+## [Download MindMyFiles 9.6 for Mac](https://github.com/lirenxu423-bit/MindMyFiles/releases/download/v9.6/MindMyFiles-9.6-arm64.dmg)
 
 **Apple silicon · macOS 26 or later · Simplified Chinese UI** · [Release notes and checksums](https://github.com/lirenxu423-bit/MindMyFiles/releases/latest)
 
@@ -29,21 +68,6 @@ open build/MindMyFiles.app
 ```
 
 The default build runs locally without the updater. This preview has no Developer ID signature or Apple notarization. The app uses the macOS menu bar. No API key is needed for the walkthrough.
-
-## Try the sample project
-
-1. Click **选择文件夹** and select the included **Samples** folder. You can change sources later under **收录范围**.
-2. Type **青岚咖啡** in the top-right search field. The sample run returned five files across the launch project.
-3. Clear the search, switch to **关联图谱**, and select **青岚咖啡_春季上新_小红书方案**. Follow a connection to the brief or review and inspect the reason. Use the eye to preview, the folder to reveal in Finder, or the star to save a favorite.
-
-## How it adapts
-
-- **Search locally.** Both views share search. Match names and extracted text, then jump to source pages where supported. A file can be indexed even when its text cannot be extracted.
-- **Discover relationships.** Local rules group documents by topic and surface version clues. Compare candidates before choosing a final copy.
-- **Learn from use.** When learning is enabled, activity such as opening search results and correcting groups helps tune suggestions.
-- **Review the rules.** Optional DeepSeek reflection checks for changes weekly and takes a broader look monthly. The model receives filtered group statistics and chooses from a limited set of adjustments. Local checks protect pinned topics. You can inspect and undo decisions. With enough usage data, two consecutive weeks of worse search outcomes trigger a rollback.
-
-Reflection adjusts how the app organizes its views. It does not retrain a model or move your files. See [data and cloud settings](docs/PRIVACY.md) before enabling DeepSeek. API usage may incur charges.
 
 ## Build and verify
 
