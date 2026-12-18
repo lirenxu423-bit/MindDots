@@ -143,7 +143,10 @@ struct Coverage:View {
                 }
                 Spacer()
                 Text(f.type=="alias" ? "访达替身":r.docs.contains{$0.id==f.identity} ? "同一文件的其他入口":"待同步或暂不可读").font(.callout)
-                Button("定位"){workspace.activateFileViewerSelecting([f.originalURL])}
+                Button("定位"){if f.type=="alias" {
+                    let error=model.showInFinder(f.originalURL)
+                    if !error.isEmpty {model.report(error)}
+                }else{model.act(f,reveal:true)}}
             }
         }.frame(height:315)
     }

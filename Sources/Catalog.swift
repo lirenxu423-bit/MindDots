@@ -359,7 +359,31 @@ struct Catalog {
         groups=arranged
         updateToolbar?()
     }
+    // The system "Reveal in Finder" service can time out even when Finder
+    // itself is responsive. Select directly, without re-sending that service.
+    func showInFinder(_ url:URL) -> String {
+        if testing { tests.append("reveal"); return "" }
+        if let finder=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").first {
+            NSApp.yieldActivation(to:finder)
+        }
+        if workspace.selectFile(url.path, inFileViewerRootedAtPath:"") { return "" }
+        if workspace.open(url.deletingLastPathComponent()) {
+            return "已打开所在文件夹，访达未能选中「"+url.lastPathComponent+"」。"
+        }
+        return "无法打开访达，请检查原始位置。\n"+url.path
+    }
     func act(_ item:Entry,reveal:Bool=false) {
+        if reveal && item.type != "alias" {
+            guard let file=originalLocation(item) else {
+                report("原文件已移动、被替换或无法访问，正在刷新目录。")
+                refresh()
+                return
+            }
+            let error=showInFinder(file)
+            if !error.isEmpty { report(error) }
+            else if !testing { visit(item) }
+            return
+        }
         guard let real=validURL(item) else {
             report("文件已移动或不在库内，正在刷新目录。");refresh();return
         }
@@ -369,11 +393,20 @@ struct Catalog {
         if testing {
             tests.append(locate ? "reveal" : directory ? "folder" : workspace.urlForApplication(toOpen:real) != nil ? "file" : "no-app")
         } else if locate || !workspace.open(real) {
-            workspace.activateFileViewerSelecting([real])
-            visit(item)
+            let error=showInFinder(real)
+            if error.isEmpty { visit(item) } else { report(error) }
         } else {visit(item)}
     }
     func folder(_ path:String){
         if let entry=catalog.folders[path] {act(entry)}
+    }
+}
+
+extension Model {
+    func originalLocation(_ entry:Entry) -> URL? {
+        guard !entry.identity.isEmpty, let url=validURL(entry),
+              url.standardizedFileURL.path == entry.originalURL.standardizedFileURL.path,
+              diskIdentity(url) == entry.identity else { return nil }
+        return url
     }
 }

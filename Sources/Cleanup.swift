@@ -90,15 +90,6 @@ struct Review88 {
         guard stillCurrent(item.e),stillCurrent(keep.e) else{throw AtlasError("文件已变化")}
     }
 }
-extension Model {
-    func cleanupLocation(_ entry:Entry) -> URL? {
-        guard !entry.identity.isEmpty, let url=validURL(entry),
-              url.standardizedFileURL.path == entry.originalURL.standardizedFileURL.path,
-              diskIdentity(url) == entry.identity else { return nil }
-        return url
-    }
-}
-
 struct CleanupView:View {
     @ObservedObject var model:Model
     @ObservedObject var r:Relations
@@ -189,20 +180,11 @@ struct CleanupView:View {
             if tab==2{Button("设为定稿"){model.finalize(d.e);Task{await refresh()}}.disabled(model.insights.badges[d.e.path]=="确认定稿")}
             Button{model.preview?(d.e)}label:{Image(systemName:"eye")}.help("预览")
             Button {
-                guard let file=model.cleanupLocation(d.e) else {
+                guard let file=model.originalLocation(d.e) else {
                     msg="文件已移动、被替换或无法访问，请刷新后重试。"
                     return
                 }
-                if testing { model.tests.append("reveal"); return }
-                msg=""
-                // The cleanup sheet stays open, including its checkbox selections.
-                if let finder=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").first {
-                    NSApp.yieldActivation(to:finder)
-                }
-                if !workspace.selectFile(file.path, inFileViewerRootedAtPath:"") {
-                    workspace.activateFileViewerSelecting([file])
-                    msg="已请求访达定位，可右键复制原始路径。"
-                }
+                msg=model.showInFinder(file)
             } label: { Image.revealInFinder.frame(width:28,height:18).contentShape(Rectangle()) }
             .help("在访达中选中这份文件").accessibilityLabel("在访达中显示 "+d.e.name)
             .contextMenu {
