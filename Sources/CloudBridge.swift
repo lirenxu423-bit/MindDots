@@ -49,7 +49,7 @@ enum Vault {
         if status == errSecSuccess { return }
         guard status == errSecItemNotFound else { throw KeyAccessError.permission }
         q[kSecValueData as String] = data
-        q[kSecAttrLabel as String] = "MindMyFiles · DeepSeek"
+        q[kSecAttrLabel as String] = "MindDots · DeepSeek"
         guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw KeyAccessError.permission }
     }
 

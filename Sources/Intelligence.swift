@@ -81,7 +81,7 @@ struct Insights {
         let s=d.title.lowercased()
         func has(_ words:[String])->Bool{words.contains{s.contains($0)}}
         if ["zip","rar","7z"].contains(d.ext) {return "压缩包"}
-        if has(["MindMyFiles","脚本","安装说明","使用说明","操作速查","readme","说明文档"]){return "工具与说明"}
+        if has(["MindDots","MindMyFiles","脚本","安装说明","使用说明","操作速查","readme","说明文档"]){return "工具与说明"}
         if has(["渠道复盘","投放复盘","项目复盘","数据复盘"]){return "复盘与案例"}
         if !kinds.isDisjoint(with:["预算","测算","合同","协议","报价"]) || has(["费用","营收","成本","分账","财务","人力","绩效","okr"]){return "经营与管理"}
         if kinds.contains("复盘") || has(["复盘","案例","结案","report"]){return "复盘与案例"}

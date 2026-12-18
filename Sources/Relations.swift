@@ -255,7 +255,7 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
                 let ask=NSAlert();ask.messageText="恢复修正、别名和动态文件夹？";ask.informativeText="当前设置将被所选备份替换。不会改变文件或云端权限。";ask.addButton(withTitle:"恢复");ask.addButton(withTitle:"取消")
                 if ask.runModal() == .alertFirstButtonReturn {commit(n)}
             }else{
-                let p=NSSavePanel();p.nameFieldStringValue="MindMyFiles-关联修正.json"
+                let p=NSSavePanel();p.nameFieldStringValue="MindDots-关联修正.json"
                 guard p.runModal() == .OK,let url=p.url else{return}
                 try JSONEncoder().encode(notes).write(to:url,options:.atomic)
             }

@@ -145,7 +145,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         model.onError={ [weak self] text in
             guard let self, self.browsing else{return false}
             let alert=NSAlert()
-            alert.messageText="MindMyFiles"
+            alert.messageText="MindDots"
             alert.informativeText=text
             alert.beginSheetModal(for:self.window)
             return true
@@ -202,8 +202,8 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     let alert = NSAlert()
-                    alert.messageText = "欢迎使用 MindMyFiles"
-                    alert.informativeText = "选择一个已有文件夹，在本机建立只读索引。文件保留在原处。以后也可以在「收录范围」管理来源。"
+                    alert.messageText = "欢迎使用 MindDots"
+                    alert.informativeText = "选择文件夹，MindDots 会在本机建立只读索引，把分散的方案、需求和复盘关联起来。原件留在原处，随时可在「收录范围」调整来源。"
                     alert.addButton(withTitle: "选择文件夹")
                     alert.addButton(withTitle: "稍后再说")
                     if alert.runModal() == .alertFirstButtonReturn { self.model.selectFolder(.documents) }
@@ -227,15 +227,15 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
             item.submenu=menu
             return menu
         }
-        let main=submenu("MindMyFiles")
-        main.addItem(withTitle:"关于MindMyFiles",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        let main=submenu("MindDots")
+        main.addItem(withTitle:"关于MindDots",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         main.addItem(withTitle:"智能分析设置…",action:#selector(settings),keyEquivalent:",").target=self
         #if DISTRIBUTION
         updates.add(to: main)
         #endif
         main.addItem(.separator())
-        main.addItem(withTitle:"隐藏MindMyFiles",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
-        main.addItem(withTitle:"退出MindMyFiles",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        main.addItem(withTitle:"隐藏MindDots",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        main.addItem(withTitle:"退出MindDots",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file=submenu("文件")
         file.addItem(withTitle:"打开资料库",action:#selector(openLibrary),keyEquivalent:"o").target=self
         file.addItem(withTitle:"关闭窗口",action:#selector(closeWindow),keyEquivalent:"w").target=self
@@ -290,7 +290,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         window.contentViewController=split
         window.delegate=self
         window.isReleasedWhenClosed=false
-        window.title="MindMyFiles"
+        window.title="MindDots"
         window.toolbarStyle = .unified
         window.minSize=NSSize(width:900,height:530)
         toolbar.delegate=self
@@ -378,9 +378,9 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
         guard let button=item.button else{return}
         menuItem=item
-        button.image=NSImage(systemSymbolName:"folder",accessibilityDescription:"MindMyFiles")
+        button.image=NSImage(systemSymbolName:"folder",accessibilityDescription:"MindDots")
         button.title=" 资料"
-        button.toolTip="MindMyFiles · 点击打开，右键查看更多"
+        button.toolTip="MindDots · 点击打开，右键查看更多"
         button.target=self
         button.action=#selector(statusClick)
         button.sendAction(on:[.leftMouseUp,.rightMouseUp])
@@ -388,7 +388,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     @objc func statusClick(_ button:NSStatusBarButton){
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control)==true {
             let menu=NSMenu()
-            menu.addItem(withTitle:"打开MindMyFiles",action:#selector(showMap),keyEquivalent:"").target=self
+            menu.addItem(withTitle:"打开MindDots",action:#selector(showMap),keyEquivalent:"").target=self
             menu.addItem(withTitle:"智能分析设置…",action:#selector(settings),keyEquivalent:"").target=self
             #if DISTRIBUTION
             updates.add(to: menu)
@@ -399,7 +399,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
             toggle.target=self
             toggle.state=login.status == .enabled ? .on : .off
             menu.addItem(.separator())
-            menu.addItem(withTitle:"退出MindMyFiles",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").target=NSApp
+            menu.addItem(withTitle:"退出MindDots",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q").target=NSApp
             menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.maxY),in:button)
         }else{showMap()}
     }

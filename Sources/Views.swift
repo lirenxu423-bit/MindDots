@@ -269,7 +269,7 @@ struct Documents:View {
         .libraryDrop(model,model.groups.isEmpty && !model.virtual && !model.searchActive && LibraryDisk.allowed(model.sub) ? model.catalog.folders[model.sub].map(LibraryDrop.folder):nil)
         .onChange(of:model.query){_,_ in expandedQuery=nil}
         .onChange(of:model.order){_,_ in if selection != nil {expandedQuery=model.query}}
-        .alert("MindMyFiles",isPresented:Binding(get:{!model.message.isEmpty},set:{if !$0 {model.message=""}})){
+        .alert("MindDots",isPresented:Binding(get:{!model.message.isEmpty},set:{if !$0 {model.message=""}})){
             Button("好",role:.cancel){model.message=""}
         } message:{Text(model.message)}
     }

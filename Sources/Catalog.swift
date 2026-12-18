@@ -240,7 +240,7 @@ struct Catalog {
     var heading:String {
         if searchActive {return scope.isEmpty ? "搜索结果" : display(catalog.folders[scope]?.name ?? "")}
         if useSmart || (virtual && sub==branch){return shortcutLabel}
-        return display(catalog.folders[sub]?.name ?? "MindMyFiles")
+        return display(catalog.folders[sub]?.name ?? "MindDots")
     }
     func refresh(){
         guard !busy else{pendingRefresh=true;return}

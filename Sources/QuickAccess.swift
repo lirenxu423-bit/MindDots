@@ -34,7 +34,7 @@ struct ShelfPanel:View {
             Divider()
             if items.isEmpty {
                 ContentUnavailableView(recent ? "还没有访问记录":"还没有收藏",systemImage:recent ? "clock":"star",
-                    description:Text(recent ? "这里保留在MindMyFiles中访问的最近 30 项。":"右键点文件或文件夹，选择「加入收藏」或「置顶到收藏」。"))
+                    description:Text(recent ? "这里保留在MindDots中访问的最近 30 项。":"右键点文件或文件夹，选择「加入收藏」或「置顶到收藏」。"))
                     .frame(maxHeight:.infinity)
             } else {
                 ScrollView {

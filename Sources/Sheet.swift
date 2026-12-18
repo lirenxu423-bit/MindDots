@@ -13,7 +13,7 @@ struct Sheet:View {
     @VState var tab=0
     @VState var selected=""
     var title:String{
-        switch kind{case .cleanup:return "清理建议";case .policy:return "智能分类";case .coverage:return "收录范围";case .editions:return "版本对照";case .settings:return "MindMyFiles设置";case .review:return "发送前预览";case .edit:return "调整关联";case .save:return "保存动态文件夹"}
+        switch kind{case .cleanup:return "清理建议";case .policy:return "智能分类";case .coverage:return "收录范围";case .editions:return "版本对照";case .settings:return "MindDots设置";case .review:return "发送前预览";case .edit:return "调整关联";case .save:return "保存动态文件夹"}
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14){

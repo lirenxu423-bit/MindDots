@@ -451,7 +451,7 @@ extension Model {
             return "没有符合条件的本地文件。带下载来源标记的附件可在微信或飞书来源下查看。"
         }
         if branch==NavKey.favorites{return "点击文件旁的星标，或右键收藏文件夹。"}
-        if branch==NavKey.recent{return "这里会显示最近在MindMyFiles中打开的项目。"}
+        if branch==NavKey.recent{return "这里会显示最近在MindDots中打开的项目。"}
         if virtual{return topics.ready ? "当前标签没有关联文件，仍可从全部资料浏览。":"正在读取本地索引…"}
         return "可在访达中查看完整目录"
     }
