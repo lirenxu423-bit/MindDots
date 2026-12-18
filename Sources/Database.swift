@@ -153,7 +153,32 @@ struct RuleSet:Codable,Equatable{
         return query.split(whereSeparator:{$0.isWhitespace}).allSatisfy{let k=normalized(String($0));return d.key.contains(k) || d.pageText.contains(k)}
     }
 }
+struct PinnedTopic: Codable, Hashable {
+    let name: String
+    let axis: String?
+    var rule: RuleSet {
+        if let axis { return RuleSet(filters:[axis:[name]]) }
+        return RuleSet(query:name)
+    }
+}
+
 struct Notes:Codable {
+    // Optional so existing ledgers and exported corrections still decode.
+    var pinnedTopics: [PinnedTopic]?
+    var pins: [PinnedTopic] { pinnedTopics ?? [] }
+    mutating func pinTopic(_ value:String, axis:String? = nil) {
+        let name = squash(value)
+        guard !name.isEmpty, !pins.contains(where: {
+            $0.axis == axis && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }) else { return }
+        pinnedTopics = pins + [PinnedTopic(name:name, axis:axis)]
+    }
+    mutating func removeDefaultExample() {
+        // Filters created with the picker also have pathOrder. Keep user rules.
+        if saved["小红书复盘"] == RuleSet(filters:["渠道":["小红书"],"材料类型":["复盘"]]) {
+            saved["小红书复盘"] = nil
+        }
+    }
     var plus=[String:[Edge]]()
     var minus=[String:Set<String>]()
     var saved=[String:RuleSet]()

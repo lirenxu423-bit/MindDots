@@ -11,7 +11,7 @@ final class ModeSwitch:NSStackView {
         orientation = .horizontal
         edgeInsets=NSEdgeInsets(top:3,left:3,bottom:3,right:3)
         spacing=0
-        for (idx,title) in ["三栏浏览","关联图谱"].enumerated(){
+        for (idx,title) in ["三栏浏览","关联图谱"].enumerated().reversed(){
             let button=NSButton(title:title,target:self,action:#selector(pressed(_:)))
             button.tag=idx*2
             button.toolTip=title+(idx==0 ? "  ⌘1":"  ⌘5")
@@ -46,7 +46,7 @@ final class ModeSwitch:NSStackView {
         NSBezierPath(roundedRect:bounds,xRadius:16,yRadius:16).fill()
         if arrangedSubviews.count==2{
             NSColor.controlBackgroundColor.setFill()
-            NSBezierPath(roundedRect:arrangedSubviews[selectedSegment==2 ? 1:0].frame,xRadius:13,yRadius:13).fill()
+            NSBezierPath(roundedRect:arrangedSubviews[selectedSegment==2 ? 0:1].frame,xRadius:13,yRadius:13).fill()
         }
     }
 }

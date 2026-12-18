@@ -54,11 +54,87 @@ struct Browse:View {
             }.padding(.horizontal,8).frame(height:30).background(r.rule.scope==title && r.rule.filters.isEmpty && r.rule.query.isEmpty ? Color.accentColor.opacity(0.14):.clear,in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
-    var quick:[String]{
-        let brands=r.facets["品牌"] ?? [:]
-        let sorted=brands.keys.sorted{a,b in brands[a]==brands[b] ? a<b:brands[a]!>brands[b]!}
-        let base=Array(sorted.prefix(3))
-        return base+["小红书","复盘"].filter{!base.contains($0) && (r.facets["渠道"]?[$0] != nil || r.facets["材料类型"]?[$0] != nil)}
+    @VState private var addingTopic = false
+    @VState private var topicDraft = ""
+    var quick:[String] {
+        let fixed = Set(r.notes.pins.map { $0.name.lowercased() })
+        let counts = r.facets.values.reduce(into:[String:Int]()) { result, group in
+            for (name, count) in group where !fixed.contains(name.lowercased()) {
+                result[name] = max(count, result[name] ?? 0)
+            }
+        }
+        return Array(counts.keys.sorted {
+            counts[$0] == counts[$1] ? $0.localizedStandardCompare($1) == .orderedAscending : counts[$0]! > counts[$1]!
+        }.prefix(5))
+    }
+    func pin(_ name:String, axis:String? = nil) {
+        var next = r.notes
+        next.pinTopic(name, axis:axis)
+        if next.pins != r.notes.pins { r.commit(next) }
+        addingTopic = false
+    }
+    func unpin(_ topic:PinnedTopic) {
+        var next = r.notes
+        next.pinnedTopics = next.pins.filter { $0 != topic }
+        r.commit(next)
+    }
+    var canPin:Bool {
+        let name = squash(topicDraft)
+        return !name.isEmpty && !r.notes.pins.contains { $0.axis == nil && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+    var topicSection:some View {
+        VStack(alignment:.leading,spacing:3) {
+            HStack {
+                Text("常用主题").font(.caption.bold()).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    topicDraft = r.rule.query
+                    addingTopic = true
+                } label: { Image(systemName:"plus").frame(width:24,height:24) }
+                .buttonStyle(.plain).help("固定主题").accessibilityLabel("固定主题")
+                .popover(isPresented:$addingTopic,arrowEdge:.trailing) {
+                    VStack(alignment:.leading,spacing:10) {
+                        Text("固定主题").font(.headline)
+                        TextField("输入常用关键词",text:$topicDraft).textFieldStyle(.roundedBorder)
+                            .onSubmit { if canPin { pin(topicDraft) } }
+                        Text("点击主题即可在本机搜索。也可右键下方标签，固定精确筛选。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        HStack {
+                            Spacer()
+                            Button("取消"){addingTopic=false}.keyboardShortcut(.cancelAction)
+                            Button("固定"){pin(topicDraft)}.disabled(!canPin).keyboardShortcut(.defaultAction)
+                        }
+                    }.frame(width:242).padding(14)
+                }
+            }.padding(.horizontal,7).padding(.top,10)
+            ForEach(r.notes.pins,id: \.self) { topic in
+                HStack(spacing:4) {
+                    Button { r.show(topic.rule) } label: {
+                        HStack(spacing:8) {
+                            Image(systemName:"pin.fill").font(.caption).foregroundStyle(Color.accentColor)
+                            Text(topic.name).lineLimit(1)
+                            Spacer(minLength:0)
+                            if let axis = topic.axis { Text(axis).font(.caption2).foregroundStyle(.secondary) }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Button { unpin(topic) } label: { Image(systemName:"pin.slash").font(.caption).frame(width:22,height:25) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("取消固定").accessibilityLabel("取消固定"+topic.name)
+                }.padding(.leading,10).padding(.trailing,5).frame(height:29)
+                .background(r.rule == topic.rule ? Color.accentColor.opacity(0.14):.clear,in:RoundedRectangle(cornerRadius:7))
+                .contextMenu { Button("取消固定"){unpin(topic)} }
+            }
+            if !quick.isEmpty {
+                Text("自动推荐").font(.caption).foregroundStyle(.secondary).padding(.leading,7).padding(.top,3)
+            }
+            ForEach(Array(quick.enumerated()),id: \.element) { i,name in
+                Button{r.show(RuleSet(query:name))}label:{
+                    HStack(spacing:12){
+                        Circle().fill([Color.blue,.orange,.indigo,.teal,.pink][i%5]).frame(width:8,height:8)
+                        Text(name).lineLimit(1);Spacer()
+                    }.padding(.horizontal,12).frame(height:29).contentShape(Rectangle()).background(r.rule.query==name ? Color.secondary.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:7))
+                }.buttonStyle(.plain).contextMenu { Button("固定到常用主题"){pin(name)} }
+            }
+        }
     }
     var sidebar:some View{
         VStack(spacing:0){
@@ -79,21 +155,19 @@ struct Browse:View {
                     Button{r.pane = .coverage}label:{Label("收录范围",systemImage:"list.bullet.rectangle").padding(.horizontal,12).frame(height:29)}.buttonStyle(.plain)
                     nav("智能分析","sparkles",r.docs.filter{$0.hasAI}.count)
                     if !r.marked.isEmpty{nav("已选资料","checkmark.circle",r.marked.count)}
-                    Text("常用主题").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,12).padding(.leading,7)
-                    ForEach(quick,id:\.self){name in
-                        Button{r.show(RuleSet(query:name))}label:{
-                            HStack(spacing:12){
-                                Circle().fill([Color.blue,.orange,.indigo,.teal,.pink][(quick.firstIndex(of:name) ?? 0)%5]).frame(width:8,height:8)
-                                Text(name).lineLimit(1);Spacer()
-                            }.padding(.horizontal,12).frame(height:29).contentShape(Rectangle()).background(r.rule.query==name ? Color.secondary.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:7))
-                        }.buttonStyle(.plain)
-                    }
-                    Text("动态文件夹").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,13).padding(.leading,7)
+                    topicSection
+                    HStack {
+                        Text("已保存的筛选").font(.caption.bold()).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { r.pane = .save } label: { Image(systemName:"plus").frame(width:24,height:24) }
+                            .buttonStyle(.plain).disabled(r.rule.scope=="已选资料" || (!r.rule.hasFilters && r.rule.query.isEmpty))
+                            .help("保存当前搜索和筛选条件，匹配结果会自动更新").accessibilityLabel("保存当前筛选")
+                    }.padding(.horizontal,7).padding(.top,9)
                     ForEach(r.notes.saved.keys.sorted(),id:\.self){k in
                         Button{if let a=r.notes.saved[k]{r.show(a)}}label:{
                             Label(k,systemImage:"folder.badge.gearshape").lineLimit(1).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).padding(.leading,9).frame(height:27).contextMenu{
-                            Button("移除动态文件夹"){var n=r.notes;n.saved[k]=nil;r.commit(n)}
+                            Button("移除已保存的筛选"){var n=r.notes;n.saved[k]=nil;r.commit(n)}
                         }
                     }
                     Divider().padding(.vertical,8)
@@ -125,7 +199,11 @@ struct Browse:View {
                         Text(v).lineLimit(1);Spacer()
                         Text(String(counts[v] ?? 0)).font(.caption).foregroundStyle(.secondary)
                     }.contentShape(Rectangle()).frame(height:24)
-                }.buttonStyle(.plain).help(v+" · 全库数量")
+                }.buttonStyle(.plain).help(v+" · 全库数量").contextMenu {
+                    if let topic=r.notes.pins.first(where:{$0.name==v && $0.axis==a}) {
+                        Button("取消固定"){unpin(topic)}
+                    } else { Button("固定到常用主题"){pin(v,axis:a)} }
+                }
             }
         }label:{Label(a,systemImage:icon).font(.headline).frame(height:28)}.padding(.horizontal,6)
     }

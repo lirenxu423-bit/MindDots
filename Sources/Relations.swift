@@ -115,10 +115,9 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
             let db=try Ledger(folder);storage=db
             if let n=try db.get("notes",Notes.self){notes=n}
             else if let data=try? Data(contentsOf:folder.appendingPathComponent("corrections.json")) {notes=try JSONDecoder().decode(Notes.self,from:data)}
-            else if !testing {
-                notes.saved["小红书复盘"]=RuleSet(filters:["渠道":["小红书"],"材料类型":["复盘"]])
-                try db.put("notes",notes)
-            }
+            let oldCount = notes.saved.count
+            notes.removeDefaultExample()
+            if oldCount != notes.saved.count { try db.put("notes",notes) }
             if let a=try db.get("answers", [String:Answer].self){answers=a}
             if let p=try db.get("prefs", Preferences.self){prefs=p}
             prefs.rollover()
