@@ -24,6 +24,29 @@ func checkLocalPages(_ f:URL,_ check:(Bool,String)->Void)throws {
         "ppt/_rels/presentation.xml.rels":#"<Relationships><Relationship Id="one" Target="slides/slide1.xml"/><Relationship Id="two" Target="slides/slide22.xml"/></Relationships>"#,
         "ppt/slides/slide22.xml":#"<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:t>晚页</a:t><a:t>样本</a:t></a:p></p:sld>"#,
         "ppt/slides/slide1.xml":#"<sld show="0"><t>内部说明</t></sld>"#])
+    let order=SlideOrder(Data(#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId r:id="second"/><p:sldId r:id="first"/></p:sldIdLst><p:sldSz cx="400" cy="300"/></p:presentation>"#.utf8))
+    check(order?.ids.count==2 && order?.aspect==CGFloat(4)/3,"slide reader honors page count and aspect")
+    if let order,order.ids.count==2 {
+        let single=String(decoding:order.page(0),as:UTF8.self)
+        check(single.contains("second") && !single.contains("first") && SlideOrder(order.page(0))?.ids.count==1,"single page rendering respects deck order")
+    }
+    check(SlideOrder(Data("<!DOCTYPE html>".utf8))==nil,"unsupported slide XML falls back")
+    let plain=try PresentationSource.prepare(slides)
+    check(!plain.repaired && plain.url==slides,"standard PPTX stays on the native path")
+    let missing=try packed("notes.pptx",[
+        "ppt/presentation.xml":#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldMasterIdLst></p:sldMasterIdLst><p:sldIdLst/></p:presentation>"#,
+        "ppt/_rels/presentation.xml.rels":#"<Relationships><Relationship Id="rId9" Type="test/notesMaster" Target="notesMasters/notesMaster1.xml"/></Relationships>"#])
+    let before=try Data(contentsOf:missing)
+    var temp:URL?
+    do {
+        let prepared=try PresentationSource.prepare(missing)
+        temp=prepared.url
+        let same=try Data(contentsOf:missing)==before
+        check(prepared.repaired && prepared.url != missing && same,"notes master repair uses a private copy")
+        let again=try PresentationSource.prepare(prepared.url)
+        check(!again.repaired,"notes master fix is idempotent")
+    }
+    check(!manager.fileExists(atPath:temp!.path),"temporary preview is removed")
     let book=PageIndex.read(slides,"pptx")
     check(book.pages.count==2 && book.pages.first?.text=="晚页样本" && book.pages.last?.hidden==true && !book.partial,"slide relationships, split text runs and visibility")
     let excel=try packed("sample.xlsx",[

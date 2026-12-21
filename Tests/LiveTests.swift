@@ -50,13 +50,18 @@ extension Controller {
             check("recents toolbar button",self.popover.isShown && self.shelfRecent)
             self.popover.close()
             m.openSaved?(parent)
-            check("saved folder in columns",m.sub==dir)
+            check("saved folder in columns",m.sub==dir && m.favoriteFolder?.path==dir)
+            let refresh=m.refreshTopics
+            var refreshed=false
+            DispatchQueue.main.async{m.refreshTopics={refreshed=true}}
             m.hoveredFile=original
             self.window.makeFirstResponder(nil)
             let event=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:self.window.windowNumber,context:nil,characters:" ",charactersIgnoringModifiers:" ",isARepeat:false,keyCode:49)!
             let handled=self.handleKey(event)
             check("space opens native Quick Look",handled && self.previewer.panel?.isVisible==true && (self.previewer.quick?.previewItem as? NSURL)?.path==a.path)
             DispatchQueue.main.asyncAfter(deadline:.now()+0.65){
+                self.model.refreshTopics=refresh
+                check("preview keeps the existing graph",!refreshed)
                 check("space closes preview",self.handleKey(event) && self.previewer.panel?.isVisible != true)
                 check("recents include preview",m.shelf.recent.first?.path==original)
                 m.complete={

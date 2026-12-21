@@ -92,6 +92,86 @@ extension Controller {
             m.flipSmart(false)
             r.restoreFilter(preset)
             check(r.savedRule==preset && m.count==paths.count,"saved search includes category and filters")
+            var combined=r.rule
+            combined.reachLimit=1
+            r.board.options.axis="品牌"
+            r.applyFilters(combined)
+            r.board.display(1)
+            let limited=r.savedRule
+            check(r.board.options.axis=="品牌" && r.board.options.reach==1 && r.rule.chips.count==2,"expand preserves toolbar filters and grouping")
+            check(limited.favoriteID != preset.favoriteID,"favorite distinguishes association ranges")
+            let restored=try JSONDecoder().decode(RuleSet.self,from:JSONEncoder().encode(limited))
+            m.chooseMenu(NavKey.everywhere)
+            r.restoreFilter(restored)
+            showRelations();r.graphMode=false
+            let filtered=Set(r.listFiles.map(\.e.path))
+            showColumns()
+            check(!filtered.isEmpty && filtered==Set(m.groups.flatMap{$0.files.map(\.path)}) && r.board.options.reach==1,"saved toolbar facets and reach survive list and columns")
+            var cleared=r.rule
+            cleared.removeChip(.reach(1))
+            check(cleared.filters==preset.filters && cleared.reachLimit==nil,"remove one chip independently")
+            cleared.resetFilters()
+            r.applyFilters(cleared)
+            check(r.rule.query==preset.query && r.savedRule.savedSub==preset.savedSub && r.board.options.reach==3 && r.rule.chips.isEmpty,"clear filters keeps search text and navigation")
+            r.graphMode=true
+            r.restoreFilter(preset)
+            var legacy=try JSONDecoder().decode(Shelf.self,from:Data(#"{"stars":[],"recent":[]}"#.utf8))
+            check(legacy.topics.isEmpty,"read favorites from prior versions")
+            legacy.star(keep.e)
+            legacy.saveTopic(preset)
+            legacy.saveTopic(preset)
+            legacy.saveTopic(RuleSet(query:"temporary",scope:"已选资料"))
+            let saved=try JSONDecoder().decode(Shelf.self,from:JSONEncoder().encode(legacy))
+            check(saved.topics.count==1 && saved.stars.count==1,"deduplicate topics separately from files")
+            m.toggleTopic(preset)
+            m.chooseMenu(NavKey.everywhere)
+            showRelations()
+            m.openTopic?(saved.topics[0])
+            check(r.savedRule==preset && search.searchField.stringValue==preset.query && Set(r.boardData.list.map(\.e.path))==paths,"favorite topic restores search and category in graph")
+            showColumns()
+            check(m.count==paths.count && m.query==preset.query,"favorite topic follows column navigation")
+            m.toggleTopic(preset)
+            check(m.shelf.topics.isEmpty && m.shelf.stars.isEmpty,"remove topic without favoriting its results")
+            let folder=m.catalog.folders[roots[0]]!
+            m.mark(folder)
+            m.chooseMenu(NavKey.favorites)
+            check(m.onlyFavoriteLinks && m.groups.isEmpty,"folder link remains separate from batch files")
+            m.openSaved?(folder)
+            check(m.sub==folder.path && m.favoriteFolder?.path==folder.path,"open favorite folder at the original directory")
+            m.mark(folder)
+            let priorFocus=m.focus,priorNotes=r.notes,priorShelf=m.shelf
+            let brand=NavKey.tag("品牌","测试品牌")
+            m.focus=[brand,folder.path,NavKey.tag("文件",keep.e.identity)]
+            m.shelf.star(folder)
+            m.shelf.star(keep.e)
+            let query=RuleSet(query:"AI 应用")
+            m.shelf.saveTopic(query)
+            var sameName=query
+            sameName.savedBranch=brand;sameName.savedSub=brand
+            m.shelf.saveTopic(sameName)
+            var notes=priorNotes
+            notes.pinTopic("测试品牌",axis:"品牌")
+            notes.pinTopic("ai 应用")
+            notes.saved["自定义名称"]=query
+            r.notes=notes
+            let merged=m.favorites
+            check(merged.count==5 && merged.filter{$0.id==query.favoriteID}.first?.title=="自定义名称","unified favorites merge legacy pins and duplicate rules, keep scope")
+            check(merged.first?.tagKey==brand && merged[1].folder,"brand and directory have distinct actions")
+            let named=merged.first{$0.id==query.favoriteID}!
+            m.pinFavorite(named)
+            check(m.favorites.first?.pinned==true && m.favorites.first?.id==named.id,"pin a named filter above the entire list")
+            m.moveFavorites(IndexSet(integer:3),to:0,in:m.favorites)
+            let ids=m.favorites.map(\.id)
+            check(ids[0]==named.id && ids[1]==merged[2].id,"drag across types respects pin boundary")
+            m.shelf=try JSONDecoder().decode(Shelf.self,from:JSONEncoder().encode(m.shelf))
+            check(m.favorites.map(\.id)==ids && m.favorites.first?.pinned==true,"custom order and pins persist")
+            m.openFavorite(m.favorites.first!)
+            check(r.rule.query==query.query && search.searchField.stringValue==query.query,"open saved filter from favorites")
+            m.removeFavorite(m.favorites.first!)
+            check(!m.favorites.contains{$0.id==query.favoriteID} && m.favorites.contains{$0.id==sameName.favoriteID},"unstar removes duplicate references only")
+            m.mark(folder)
+            check(!m.focus.contains(folder.path) && !m.favorites.contains{$0.folder},"folder unstar clears old focus")
+            m.focus=priorFocus;r.notes=priorNotes;m.shelf=priorShelf
             m.chooseMenu(NavKey.everywhere)
             m.shelf.star(keep.e)
             m.chooseMenu(NavKey.favorites)
