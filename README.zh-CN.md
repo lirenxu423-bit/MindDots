@@ -7,7 +7,7 @@
 
 **分类会随你的工作变化。** 开启可选的 AI 自进化后，DeepSeek 定期根据使用统计提出分类和排序建议。Mac 先用现有资料模拟，再应用通过验证的调整。你可以查看原因，也可以回退。
 
-[下载 Mac 版](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8/MindDots-9.8-arm64.dmg) · [用样例试一遍](#用一份方案找回整次项目) · [AI 自进化如何工作](#ai-自进化如何工作) · [数据与权限](docs/PRIVACY.md)
+[下载 Mac 版](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8.1/MindDots-9.8.1-arm64.dmg) · [用样例试一遍](#用一份方案找回整次项目) · [AI 自进化如何工作](#ai-自进化如何工作) · [数据与权限](docs/PRIVACY.md)
 
 ## 为什么做 MindDots
 
@@ -27,11 +27,13 @@
 
 以上品牌与数据均为虚构。用仓库的 [12 份样例](Samples) 可以在本机复现，无需 API 密钥。
 
-1. 下载并解压[项目源码](https://github.com/lirenxu423-bit/MindDots/archive/refs/tags/v9.8.zip)，在应用中选择其中的 **Samples** 文件夹。
+1. 下载并解压[项目源码](https://github.com/lirenxu423-bit/MindDots/archive/refs/tags/v9.8.1.zip)，在应用中选择其中的 **Samples** 文件夹。
 2. 搜「青岚咖啡」，本次测试命中 **5 份**。清空搜索，在「关联图谱」点选「青岚咖啡_春季上新_小红书方案」，可查看 **5 份关联资料**和依据。两组结果有重叠，图谱还会给出其他品牌的参考。
 3. 在「我的收藏」点 **＋**，选择「品牌」下的「青岚咖啡」，选中它再搜「方案」。切换到「三栏浏览」，同一标签、搜索词和筛选条件仍在。常用组合可以保存，下次直接看最新匹配结果。
 
 在关联全景、文件列表或三栏浏览里，从空白处拖动鼠标就能框选文件。按 **⌘C** 复制文件，再到支持文件粘贴的应用按 **⌘V**。在 MindDots 内按 **⌘V** 可选择目标文件夹。**⌘Delete** 会先请你确认，再把原件移到废纸篓。外部来源的原件默认不允许删除。
+
+**HTML 预览**　点击小眼睛，可用 **⌘+** 放大、**⌘−** 缩小、**⌘0** 适应窗口。预览使用 WebKit，支持本地脚本和同一目录下的常用页面资源。需要联网的页面请点「打开原件」。
 
 ## AI 自进化如何工作
 
@@ -54,7 +56,7 @@
 - **文件收录**　首次启动可选择文件夹或跳过。应用不会默认扫描整台电脑，也不会登录微信或飞书下载附件。选定本地来源后，运行期间会监听变化、定期复查，重新启动也会刷新。隐藏目录、缓存、部分敏感文件和不支持的格式会被跳过。能收录文件不代表能提取全部正文。
 - **软件升级**　GitHub 安装版默认每天检查已发布的签名更新，安装前询问。仅提交源码不会触发升级。下方有安装方式和开关位置。
 
-## [下载 MindDots 9.8 Mac 安装包](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8/MindDots-9.8-arm64.dmg)
+## [下载 MindDots 9.8.1 Mac 安装包](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8.1/MindDots-9.8.1-arm64.dmg)
 
 **Apple 芯片 · macOS 26 或更新系统 · 简体中文界面** · [发布记录与校验值](https://github.com/lirenxu423-bit/MindDots/releases/latest)
 

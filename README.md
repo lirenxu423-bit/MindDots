@@ -7,7 +7,7 @@
 
 **Your categories can evolve with your work.** With optional AI self-improvement, DeepSeek periodically suggests changes to classification and ranking based on usage patterns. Your Mac tests the rules against your library before applying them. You can inspect and undo changes.
 
-[Download for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8/MindDots-9.8-arm64.dmg) · [Try the example](#follow-one-proposal) · [How the AI adapts](#how-the-ai-adapts) · [Privacy](docs/PRIVACY.md)
+[Download for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8.1/MindDots-9.8.1-arm64.dmg) · [Try the example](#follow-one-proposal) · [How the AI adapts](#how-the-ai-adapts) · [Privacy](docs/PRIVACY.md)
 
 ## Why I built it
 
@@ -27,11 +27,13 @@ Start with the blue coffee proposal. Its brand links lead to a brief, a checklis
 
 The brands and numbers are fictional. Try the [12 sample files](Samples) locally without an API key.
 
-1. Extract the [source archive](https://github.com/lirenxu423-bit/MindDots/archive/refs/tags/v9.8.zip) and select its **Samples** folder using **选择文件夹**.
+1. Extract the [source archive](https://github.com/lirenxu423-bit/MindDots/archive/refs/tags/v9.8.1.zip) and select its **Samples** folder using **选择文件夹**.
 2. Search for **青岚咖啡**. Our test found five files. Clear the query and select **青岚咖啡_春季上新_小红书方案** in **关联图谱**. The graph shows five related files, including a cross-brand reference. Click a reason to inspect the connection.
 3. Under **我的收藏**, choose **＋ → 品牌 → 青岚咖啡** to save the brand. Select it and search for **方案**. Switch to **三栏浏览**. Both views keep the same sidebar, topic, query and filters. Save a filter to reuse it as new files arrive.
 
 Drag from empty space in the graph, file list, or three-column browser to select files. Press **⌘C** to copy the selected files and **⌘V** to paste into a compatible app. In MindDots, **⌘V** opens a destination folder chooser. **⌘Delete** asks before moving originals to the Trash. Deleting external originals is disabled by default.
+
+**HTML previews** · Click the eye icon to view a local HTML file in WebKit. Use **⌘+** and **⌘−** to zoom, and **⌘0** to fit the window. The preview runs local page scripts and loads supported assets from the document folder. Choose **打开原件** if the page needs online resources.
 
 ## How the AI adapts
 
@@ -54,7 +56,7 @@ For example, a topic with only five distinct files stays in its existing group e
 - **Your index.** Choose folders on first launch or skip setup. The app watches selected folders while running, rescans periodically and refreshes on launch. It does not scan the entire Mac by default or sign in to chat services to fetch attachments. Hidden folders, caches, some sensitive files and unsupported formats are skipped. Text extraction depends on the file type.
 - **The app.** The GitHub build checks daily for signed releases and asks before installation by default. A source commit alone does not trigger an update.
 
-## [Download MindDots 9.8 for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8/MindDots-9.8-arm64.dmg)
+## [Download MindDots 9.8.1 for Mac](https://github.com/lirenxu423-bit/MindDots/releases/download/v9.8.1/MindDots-9.8.1-arm64.dmg)
 
 **Apple silicon · macOS 26 or later · Simplified Chinese UI** · [Release notes and checksums](https://github.com/lirenxu423-bit/MindDots/releases/latest)
 
