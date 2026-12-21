@@ -14,26 +14,38 @@ struct AtlasBoard:View {
         let scene=BoardScene(r.boardData,state.options,state.pick)
         let data=scene.data
         return VStack(spacing:0){
-            tools(data,scene)
+            if !model.batch.active {tools(data,scene)}
             GeometryReader{geo in
                 let layout=BoardLayout(data,scene.options,geo.size.width)
                 let auto=min(1,geo.size.width/layout.w,geo.size.height/layout.h)
-                let z=mag*(state.options.fit ? max(0.12,auto):state.options.zoom*min(1,geo.size.width/layout.w))
+                let z=mag*(state.options.fit ? max(0.12,auto):state.options.zoom*max(0.01,min(1,geo.size.width/layout.w)))
                 if data.total==0 {
                     VStack{
                         ContentUnavailableView(r.busy ? "正在整理资料":"没有匹配的资料",systemImage:r.busy ? "hourglass":"magnifyingglass",description:Text(r.busy ? r.status:"试试其他关键词，或扩大关联范围。"))
                         Button("返回全部资料"){r.show(RuleSet());state.options=BoardOptions()}.padding(.bottom,48)
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 } else {
-                    ScrollView([.vertical,.horizontal]){
+                    // Legacy scrollbars consume part of the geometry reader's width.
+                    // Reserve horizontal panning for explicit magnification.
+                    let pan=layout.w*z > geo.size.width+0.5
+                    ScrollView(pan ? [.vertical,.horizontal] : [.vertical]){
                         canvas(layout,data,scene,geo.size,z)
                             .frame(width:layout.w,height:layout.h)
                             .scaleEffect(z,anchor:.topLeading)
                             .frame(width:layout.w*z,height:layout.h*z,alignment:.topLeading)
                             .frame(minWidth:geo.size.width,minHeight:geo.size.height,alignment:.top)
-                            .background(Color.clear.contentShape(Rectangle()).onTapGesture{state.pick=nil})
-                    }.onScrollGeometryChange(for:CGRect.self){geometry in
-                        geometry.visibleRect.integral
+                            .background(Color.clear.contentShape(Rectangle()).onTapGesture{model.finishSelection()})
+                    }
+                    .scrollIndicators(pan ? .automatic : .never,axes:.horizontal)
+                    .modifier(TransientScrollIndicator())
+                    .overlay{SelectionCanvas(model:model)}
+                    .onScrollGeometryChange(for:CGRect.self){geometry in
+                        let rect=geometry.visibleRect.integral
+                        guard scene.anchor==nil else{return rect}
+                        // Quantize scrolling to avoid rebuilding the canvas for every pixel.
+                        let step:CGFloat=64
+                        let x=floor(rect.minX/step)*step,y=floor(rect.minY/step)*step
+                        return CGRect(x:x,y:y,width:rect.width+step,height:rect.height+step)
                     } action:{_,rect in viewport=rect}
                     .id(r.rule.boardID)
                     .simultaneousGesture(MagnifyGesture().onChanged{v in mag=min(2,max(0.5,v.magnification))}.onEnded{v in
@@ -52,7 +64,7 @@ struct AtlasBoard:View {
                         HStack{
                             Button{state.inspectID=nil}label:{Image(systemName:"xmark.circle.fill").font(.title3)}.buttonStyle(.plain)
                             Spacer()
-                            Button("以此文件为中心"){state.inspectID=nil;r.focus(d)}.buttonStyle(.link)
+                            if !d.e.isShortcut {Button("以此文件为中心"){state.inspectID=nil;r.focus(d)}.buttonStyle(.link)}
                         }.padding(14)
                         Divider()
                         Inspector(r:r,model:model,d:d).id(id)
@@ -71,7 +83,7 @@ struct AtlasBoard:View {
     func tools(_ data:BoardData,_ scene:BoardScene)->some View{
         VStack(spacing:8){
             HStack(spacing:10){
-                if scene.anchor==nil {GraphPresentation(r:r)}
+                if scene.anchor==nil && !r.rule.asking {GraphPresentation(r:r)}
                 if let d=scene.anchor {
                     Button{state.pick=nil}label:{Image(systemName:"xmark.circle.fill")}
                         .buttonStyle(.plain).help("清除选择 · Esc").accessibilityLabel("清除选择")
@@ -85,37 +97,22 @@ struct AtlasBoard:View {
                     Button("查看详情"){state.inspectID=d.id}.fixedSize()
                     Spacer(minLength:0)
                 } else {
-                    Text("\(data.total) 份").foregroundStyle(.secondary).monospacedDigit()
-                        .help("按原件去重 · 当前范围内直接匹配 \(data.direct) 份，其余为提及或参考")
+                    Text("\(data.total) 项").foregroundStyle(.secondary).monospacedDigit()
+                        .help(r.rule.home && r.navigationPaths==nil ? "资料 \(r.docs.count) 份 · 快捷方式 \(r.shortcuts.count) 个":"当前范围内直接匹配 \(data.direct) 项，其余为提及或参考")
+                    if r.rule.hasFilters && data.total>data.direct {
+                        Text("直接 \(data.direct) · 提及及参考 \(data.total-data.direct)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                     Spacer(minLength:2)
                 }
-                if scene.anchor==nil {
-                Menu{
-                    ForEach(["智能分组","原始目录","品牌","项目","品类","渠道","材料类型","主题","年度","部门","格式"],id:\.self){axis in
-                        Button(axis){state.options.axis=axis;state.options.exceptions=[:]}
-                    }
-                }label:{Text(state.options.axis)}.fixedSize().help("切换业务分组。同一文件可以属于多个分支。")
-                OrderMenu(state:state)
-                Picker("展开",selection:Binding(get:{state.options.display},set:{state.display($0)})){
-                    Text("智能展开").tag(0);Text("全部展开").tag(1);Text("精简").tag(2)
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                if let d=scene.anchor {
+                    BatchToggle(model:model)
+                    Button("以此文件为中心"){state.pick=nil;r.focus(d)}.fixedSize()
                 } else {
-                    if let d=scene.anchor {
-                        Button("以此文件为中心"){state.pick=nil;r.focus(d)}.fixedSize()
-                    }
+                    ResultTools(r:r,model:model,mode:.graph)
                 }
-                Menu{
-                    Button("文件列表"){r.graphMode=false}
-                    Button("清理建议"){r.pane = .cleanup}
-                    Button("收录范围"){r.pane = .coverage}
-                    Button("分类与回退"){r.pane = .policy}
-                    Button("保存为动态文件夹"){r.pane = .save}.disabled(r.rule.scope=="已选资料")
-                    Button("打开存入目录"){workspace.open(root.appendingPathComponent(inbox))}
-                    Button("智能分析设置"){r.pane = .settings}
-                    if r.undoNotes != nil {Button("撤销调整"){if let n=r.undoNotes{r.commit(n)}}}
-                }label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).fixedSize()
             }
-            if !r.rule.home || data.focus != nil {
+            FilterStrip(r:r).padding(.horizontal,-18)
+            if (!r.rule.home && !r.rule.hasFilters) || data.focus != nil {
                 HStack(spacing:6){
                     let steps=r.rule.steps
                     ForEach(Array(steps.enumerated()),id:\.offset){i,step in
@@ -144,9 +141,6 @@ struct AtlasBoard:View {
             }
             Spacer(minLength:2)
             if r.processing || r.busy || r.vectorCount<0 {ProgressView().controlSize(.small).help(r.processing ? r.report:r.status)}
-            Text("关联范围")
-            Slider(value:$state.options.reach,in:1...3,step:1).frame(width:75).help("仅强关联 / 含参考 / 全部")
-            Text(["强关联","含参考","全部"][Int(state.options.reach.rounded())-1]).frame(width:39)
             Divider().frame(height:16)
             Button{setZoom(state.options.zoom-0.1)}label:{Image(systemName:"minus")}
             Button(state.options.fit ? "适应":String(Int((state.options.zoom*100).rounded()))+"%"){setZoom(1)}.frame(width:40)
@@ -182,8 +176,9 @@ struct AtlasBoard:View {
     }
     func canvas(_ l:BoardLayout,_ data:BoardData,_ scene:BoardScene,_ size:CGSize,_ zoom:CGFloat)->some View{
         let mid=l.w/2
+        let window=BoardWindow(viewport,size:size,width:l.w,zoom:zoom)
         return ZStack(alignment:.topLeading){
-            Color.clear.contentShape(Rectangle()).onTapGesture{state.pick=nil}
+            Color.clear.contentShape(Rectangle()).onTapGesture{model.finishSelection()}
             if scene.anchor==nil {
             ForEach([3,2,1],id:\.self){rank in
                 if let edge=l.nodes.first(where:{$0.branch.rank==rank}) {
@@ -204,7 +199,8 @@ struct AtlasBoard:View {
                 BoardConnections(l:l,scene:scene,size:size,zoom:zoom,viewport:$viewport)
                     .frame(width:l.w,height:l.h).allowsHitTesting(false)
             }
-            ForEach(l.nodes){n in
+            let nodes=l.nodes.filter{window.area.intersects($0.frame)}
+            ForEach(Array(nodes.enumerated()),id:\.element.id){slot,n in
                 let b=n.branch
                 let tone=b.lineColor.opacity(hover==n.id ? 0.95:0.52)
                 let stacked = !n.first && !n.connected
@@ -221,7 +217,8 @@ struct AtlasBoard:View {
                     .popover(isPresented:Binding(get:{link==b.id},set:{if !$0 && link==b.id{link=nil}})){
                         evidence(b)
                     }.position(x:port.x,y:port.y)
-                BoardCard(model:model,r:r,state:state,branch:b,scene:scene,row:l.row,explain:{link=b.id})
+                BoardCard(model:model,r:r,state:state,branch:b,scene:scene,row:l.row,slot:slot,
+                          rows:window.rows(n,height:l.row,count:b.count(scene.options)),explain:{link=b.id})
                     .frame(width:n.frame.width,height:n.frame.height)
                     .contentShape(Rectangle())
                     .onHover{inside in
@@ -252,7 +249,7 @@ struct AtlasBoard:View {
                 HStack(spacing:9){
                     Image(systemName:data.focus==nil ? "square.stack.3d.up":"doc.text").foregroundStyle(Color.accentColor)
                     Text(verbatim:data.header).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    if r.rule.home && data.focus==nil {Text("· \(data.total) 份").foregroundStyle(.secondary).font(.callout)}
+                    if r.rule.home && data.focus==nil {Text("· \(data.total) 项").foregroundStyle(.secondary).font(.callout)}
                 }.font(.system(size:16)).padding(.horizontal,16).frame(height:32)
                     .background(Color.accentColor.opacity(0.035),in:RoundedRectangle(cornerRadius:10))
                     .overlay(RoundedRectangle(cornerRadius:10).stroke(Color.accentColor.opacity(0.32)))
@@ -279,12 +276,15 @@ struct AtlasBoard:View {
 }
 
 private struct BoardCard:View {
-    let model:Model
+    @ObservedObject var model:Model
     let r:Relations
     let state:BoardState
     let branch:Branch
     let scene:BoardScene
     let row:CGFloat
+    let slot:Int
+    let rows:Range<Int>
+    @VState private var loaded=false
     let explain:()->Void
     var style:(String,Color) {
         switch branch.name{
@@ -312,6 +312,7 @@ private struct BoardCard:View {
         let linked=scene.pick==nil ? 0:branch.items.filter{scene.matches[$0.id] != nil}.count
         return VStack(alignment:.leading,spacing:0){
             HStack(spacing:8){
+                if model.batch.active {SelectGroup(model:model,files:branch.items.map(\.e))}
                 Button(action:explain){Image(systemName:style.0).font(.system(size:16)).foregroundStyle(tint).frame(width:20)}.buttonStyle(.plain).help("查看分组依据")
                 Button{expand(shown==0)}label:{
                     HStack(spacing:7){
@@ -330,16 +331,27 @@ private struct BoardCard:View {
                 Button("收起此分支"){expand(false)}
             }
             if shown>0 {
-                ForEach(branch.items.prefix(shown)){d in
-                    BoardFile(model:model,r:r,state:state,d:d,branch:branch.id,
-                              selected:scene.pick?.id==d.id && scene.pick?.branch==branch.id,
-                              match:scene.matches[d.id],reason:branch.why[d.id] ?? d.e.parent)
-                        .frame(height:row).padding(.horizontal,5)
-                        .overlay(alignment:.bottom){Divider().opacity(0.4).padding(.horizontal,12).allowsHitTesting(false)}
+                if !loaded,slot>0,!model.batch.active,let start=state.searchStarted,
+                   start.duration(to:.now) < .milliseconds(180) {
+                    Color.clear.frame(height:CGFloat(shown)*row).task {
+                        do {try await Task.sleep(for:.milliseconds(16 * min(10,slot)))}
+                        catch {return}
+                        loaded=true
+                    }
+                } else {
+                    Color.clear.frame(height:CGFloat(rows.lowerBound)*row)
+                    ForEach(branch.items[rows]){d in
+                        BoardFile(model:model,r:r,state:state,d:d,branch:branch.id,
+                                  selected:model.batch.active ? model.batch.has(d.e):(scene.pick?.id==d.id && scene.pick?.branch==branch.id),
+                                  match:scene.matches[d.id],reason:branch.why[d.id] ?? d.e.parent)
+                            .frame(height:row).padding(.horizontal,5)
+                            .overlay(alignment:.bottom){Divider().opacity(0.4).padding(.horizontal,12).allowsHitTesting(false)}
+                    }
+                    Color.clear.frame(height:CGFloat(shown-rows.upperBound)*row)
                 }
                 if shown<branch.items.count{
                     Button{expand(true)}label:{
-                        Label("展开其余 \(branch.items.count-shown) 份"+(branch.folded.isEmpty ? "":" · 含其他版本"),systemImage:"chevron.down")
+                        Label("展开其余 \(branch.items.count-shown) 项"+(branch.folded.isEmpty ? "":" · 含其他版本"),systemImage:"chevron.down")
                     }.buttonStyle(.plain).foregroundStyle(.secondary).font(.callout).frame(height:BoardLayout.footerHeight).padding(.leading,14)
                 }
                 Color.clear.frame(height:BoardLayout.inset)
@@ -379,7 +391,7 @@ private struct BoardReasonButton:View {
 }
 
 private struct BoardFile:View {
-    let model:Model
+    @ObservedObject var model:Model
     let r:Relations
     let state:BoardState
     let d:Clip
@@ -387,30 +399,36 @@ private struct BoardFile:View {
     let selected:Bool
     let match:BoardReason?
     private var highlight:Color {
-        if selected {return .accentColor}
+        if selected {return model.batch.active ? Color.accentColor.opacity(0.18):.accentColor}
         if let match {return match.color.opacity(hot ? 0.19:0.10)}
         return hot ? Color.accentColor.opacity(0.075):.clear
     }
     let reason:String
     @VState private var hot=false
+    private func selectRow(){
+        if model.batch.active {model.selectFile(d.e);return}
+        if d.e.isShortcut {state.inspectID=d.id}
+        else {state.select(branch,d.id)}
+    }
     private var contents:some View{
         HStack(spacing:8){
-            Image(nsImage:workspace.icon(for:UTType(filenameExtension:d.ext) ?? .data)).resizable().scaledToFit().frame(width:20,height:20)
+            if model.batch.active {SelectionMark(selected:model.batch.has(d.e))}
+            Image(nsImage:d.e.isShortcut ? workspace.icon(for:.folder):workspace.icon(for:UTType(filenameExtension:d.ext) ?? .data)).resizable().scaledToFit().frame(width:20,height:20)
                 .onTapGesture(count:2){model.act(d.e)}
-                .onTapGesture{state.select(branch,d.id)}
+                .onTapGesture{selectRow()}
             VStack(alignment:.leading,spacing:1){
                 HStack(spacing:3){
-                    Text(verbatim:d.title).lineLimit(1).truncationMode(.middle).font(.system(size:13))
+                    Text(verbatim:d.e.isShortcut ? display(d.e.name):d.title).lineLimit(1).truncationMode(.middle).font(.system(size:13))
                         .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                         .onTapGesture(count:2){model.act(d.e)}
-                        .onTapGesture{state.select(branch,d.id)}
+                        .onTapGesture{selectRow()}
                         .accessibilityAddTraits(.isButton)
-                        .accessibilityAction{state.select(branch,d.id)}
+                        .accessibilityAction{selectRow()}
                     if let match {
                         BoardReasonButton(match:match,title:d.e.name)
                     }
-                    if !r.rule.query.isEmpty,let hit=r.pageHits(d).first {
-                        PageBadge(hit:hit,d:d,r:r)
+                    if !r.rule.query.isEmpty,!d.pageText.isEmpty {
+                        BoardPageMatch(d:d,r:r,words:r.pageTerms)
                     }
                     if let origin=d.e.origin {Image(systemName:origin.icon).font(.caption).foregroundStyle(.secondary).help(origin.rawValue)}
                 }
@@ -422,8 +440,8 @@ private struct BoardFile:View {
                             .font(.system(size:11)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(.secondary)
                     }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                      .onTapGesture(count:2){model.act(d.e)}
-                     .onTapGesture{state.select(branch,d.id)}
-                    AtlasActions(model:model,file:d.e,hot:hot,selected:selected)
+                     .onTapGesture{selectRow()}
+                    if !model.batch.active {AtlasActions(model:model,file:d.e,hot:hot,selected:selected)}
                 }
             }
         }
@@ -431,23 +449,31 @@ private struct BoardFile:View {
     @ViewBuilder private var commands:some View {
                 Button("查看详情"){state.inspectID=d.id}
                 Button("在三栏中定位"){state.inspectID=nil;model.toColumns?(d.e)}
-                Button("以文件为中心"){r.focus(d)}
-                Button("快速查看"){model.preview?(d.e)}
-                Button("打开原件"){model.act(d.e)}
-                Button("在访达中显示"){model.act(d.e,reveal:true)}
-                SaveMenu(model:model,entry:d.e)
-                FileExtras(model:model,file:d.e)
-                Button("调整关联…"){r.selectedSheetID=d.id;r.pane = .edit}
+                if d.e.isShortcut {
+                    Button("打开目标"){model.act(d.e)}
+                    Button("在访达中显示目标"){model.act(d.e,reveal:true)}
+                    SaveMenu(model:model,entry:d.e)
+                    OriginalActions(model:model,file:d.e)
+                } else {
+                    Button("以文件为中心"){r.focus(d)}
+                    Button("快速查看"){model.preview?(d.e)}
+                    Button("打开原件"){model.act(d.e)}
+                    Button("在访达中显示"){model.act(d.e,reveal:true)}
+                    SaveMenu(model:model,entry:d.e)
+                    FileExtras(model:model,file:d.e)
+                    Button("调整关联…"){r.selectedSheetID=d.id;r.pane = .edit}
+                }
     }
     var body:some View {
-        let tooltip=[d.e.name,match?.detail ?? reason,d.e.originalURL.path,"空格 预览   ⌘C 拷贝   ⌥⌘C 路径   ⌘R 访达"].joined(separator:"\n")
+        let tooltip=d.e.isShortcut ? d.e.path+"\n双击打开目标":[d.e.name,match?.detail ?? reason,d.e.originalURL.path,"空格 预览   ⌘C 拷贝   ⌥⌘C 路径   ⌘R 访达"].joined(separator:"\n")
         return contents.padding(.horizontal,6).frame(maxHeight:.infinity).contentShape(Rectangle())
-            .foregroundStyle(selected ? Color.white:Color.primary, selected ? Color.white.opacity(0.9):Color.secondary)
+            .foregroundStyle(selected && !model.batch.active ? Color.white:Color.primary, selected && !model.batch.active ? Color.white.opacity(0.9):Color.secondary)
             .background(highlight,in:RoundedRectangle(cornerRadius:7))
             .onHover{v in hot=v;if v{model.hoveredFile=d.e.path}else if model.hoveredFile==d.e.path{model.hoveredFile=nil}}
             .onDisappear{if model.hoveredFile==d.e.path{model.hoveredFile=nil}}
             .onDrag{NSItemProvider(object:d.e.originalURL as NSURL)}
             .contextMenu{commands}.help(tooltip)
+            .overlay{FileGesture(model:model,file:d.e,batchOnly:true)}
     }
 }
 
@@ -458,8 +484,13 @@ private struct AtlasActions: View {
         let saved=model.shelf.contains(file.path)
         let ink=selected ? Color.white:(hot ? Color.accentColor:Color.primary.opacity(0.55))
         return HStack(spacing:3){
-            Button{model.preview?(file)}label:{Image(systemName:"eye").frame(width:21,height:20).contentShape(Rectangle())}
-                .help("快速查看 · 空格").accessibilityLabel("预览 "+file.name)
+            if file.isShortcut {
+                Button{model.act(file)}label:{Image(systemName:"arrow.up.right.square").frame(width:21,height:20)}
+                    .help("打开目标").accessibilityLabel("打开目标 "+file.name)
+            } else {
+                Button{model.preview?(file)}label:{Image(systemName:"eye").frame(width:21,height:20).contentShape(Rectangle())}
+                    .help("快速查看 · 空格").accessibilityLabel("预览 "+file.name)
+            }
             Button{model.act(file,reveal:true)}label:{Image.revealInFinder.frame(width:21,height:20).contentShape(Rectangle())}
                 .help("在访达中显示原件 · ⌘R").accessibilityLabel("定位 "+file.name)
             Button{model.mark(file)}label:{Image(systemName:saved ? "star.fill":"star").foregroundStyle(saved ? Color.orange:ink).frame(width:21,height:20).contentShape(Rectangle())}
@@ -493,5 +524,35 @@ private struct BoardConnections: View {
                 Circle().fill(color).frame(width:6,height:6).position(route.points.last!)
             }
         }
+    }
+}
+
+// Page excerpts can be expensive on long slide decks. Only visible rows need them.
+private struct BoardPageMatch:View {
+    let d:Clip
+    let r:Relations
+    let words:[String]
+    @VState private var hit:PageHit?=nil
+    var body:some View {
+        SwiftUI.Group {
+            if let hit { PageBadge(hit:hit,d:d,r:r) }
+            else { Color.clear.frame(width:0,height:0) }
+        }.task(id:words+[d.id,d.raw.stamp,r.indexID]) {
+            hit=nil
+            guard !words.isEmpty else{return}
+            if r.pageWords==words,let saved=r.hitCache[d.id] {hit=saved.first;return}
+            let hits=await d.backgroundPageMatches(words)
+            guard !Task.isCancelled,r.pageTerms==words else{return}
+            if r.pageWords != words {r.pageWords=words;r.hitCache.removeAll()}
+            r.hitCache[d.id]=hits
+            hit=hits.first
+        }
+    }
+}
+
+private extension Clip {
+    func backgroundPageMatches(_ words:[String]) async -> [PageHit] {
+        if Task.isCancelled {return []}
+        return pageMatches(words)
     }
 }

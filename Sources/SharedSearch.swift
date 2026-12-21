@@ -21,6 +21,7 @@ extension Controller {
     func connectSearch(){
         let m=model,r=relation
         m.searchEngine=r
+        m.cancelSearchInput={ [weak self] in self?.cancelTyping() }
         r.columnModel=m
         r.resultsChanged={ [weak self] in
             guard let self,!self.browsing,self.model.searchActive,
@@ -30,7 +31,7 @@ extension Controller {
     }
     func syncColumns(){
         let q=relation.rule.query
-        if search.searchField.stringValue != q { search.searchField.stringValue=q }
+        if typingTask==nil && !composingText && search.searchField.stringValue != q { search.searchField.stringValue=q }
         if model.query != q {model.highlight=nil}
         model.query=q
         model.filtering=q.isEmpty && relation.rule.hasFilters
@@ -73,13 +74,7 @@ extension Model {
         let terms=query.split(whereSeparator:{$0.isWhitespace}).map{normalized(String($0))}
         let engine=searchEngine
         if let r=engine,r.rule.query==query,!r.docs.isEmpty || filtering {
-            var matches=r.sharedFiles.compactMap{catalog.lookup[$0.e.path]}
-            if !r.rule.asking && r.rule.globalQuery {
-                matches += catalog.ordered.filter{entry in
-                    entry.type=="dir" && !entry.parent.isEmpty && terms.allSatisfy{normalized(entry.name).contains($0)}
-                }
-            }
-            return matches
+            return catalog.columnMatches(r.sharedFiles,rule:r.rule,terms:terms)
         }
         return catalog.ordered.filter{entry in
             let key=entry.type=="dir" ? normalized(entry.name):entry.searchKey
@@ -112,17 +107,7 @@ extension Relations {
         columnScope=preset.savedScope ?? ""
         changed?()
     }
-    // Only local name/path matches. These rows never enter docs, ingestion or cloud snippets.
-    var extraFiles:[Clip] {
-        guard let m=columnModel,!rule.asking,rule.globalQuery || (navigationPaths != nil && rule.home) else{return []}
-        let terms=rule.terms
-        guard !terms.isEmpty || navigationPaths != nil else{return []}
-        var known=Set(docs.map(\.id))
-        return m.catalog.items.compactMap{e in
-            guard navigationPaths?.contains(e.path) != false,terms.allSatisfy(e.searchKey.contains),known.insert(e.identity.isEmpty ? e.path:e.identity).inserted else{return nil}
-            return Clip(e:e,raw:Extracted(stamp:"",text:"",prior:""),key:e.searchKey)
-        }
-    }
+    var extraFiles:[Clip] { snapshot().extraFiles }
     var searchableFiles:[Clip]{docs+extraFiles}
     var canAnalyze:Bool {
         rule.globalQuery && !rule.fileQuery && prefs.askCloud==true && !Inquiry.blocked(rule.query,prefs)
@@ -163,7 +148,7 @@ extension Relations {
         return a
     }
     func notifyResults(){
-        guard !rule.home,!refreshQueued else{return}
+        guard !installingSearch,!rule.home,!refreshQueued else{return}
         refreshQueued=true
         DispatchQueue.main.async{[weak self] in
             self?.refreshQueued=false
@@ -206,14 +191,6 @@ struct SearchStatus:View {
             if r.searching {ProgressView().controlSize(.small)}
             Text(r.searchSummary).foregroundStyle(.secondary).lineLimit(1).help(r.searchSummary)
             Spacer(minLength:3)
-            if columns && r.rule.hasFilters {
-                Button("清除筛选"){
-                    r.columnScope=""
-                    r.show(RuleSet(query:r.rule.query))
-                    r.columnModel?.search(r.rule.query)
-                }
-                    .help(r.rule.title)
-            }
             if r.searching {
                 Button("停止"){r.stopQuestion();r.progress="保留本机结果"}
             }else if r.canAnalyze && r.columnScope.isEmpty {
@@ -225,5 +202,17 @@ struct SearchStatus:View {
                 Button("按原词搜索"){r.show(RuleSet(query:r.rule.query,intent:false))}
             }
         }.font(.callout).controlSize(.small).padding(.horizontal,20).padding(.vertical,7)
+    }
+}
+
+extension Catalog {
+    func columnMatches(_ files:[Clip],rule:RuleSet,terms:[String])->[Entry] {
+        var matches=files.compactMap{lookup[$0.e.path]}
+        if !rule.asking && rule.globalQuery {
+            matches += ordered.filter{entry in
+                entry.type=="dir" && !entry.parent.isEmpty && terms.allSatisfy{normalized(entry.name).contains($0)}
+            }
+        }
+        return matches
     }
 }

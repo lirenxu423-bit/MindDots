@@ -6,10 +6,6 @@ struct SaveMenu:View {
     @ObservedObject var model:Model
     let entry:Entry
     var body:some View {
-        if entry.type=="dir" {
-            let on=model.focus.contains(entry.path)
-            Button(on ? "取消核心关注":"固定到核心关注"){model.setPinned(entry.path,!on)}
-        }
         Button(model.shelf.contains(entry.path) ? "取消收藏":"加入收藏"){model.mark(entry)}
         Button(model.shelf.pinned(entry.path) ? "取消置顶":"置顶到收藏"){model.mark(entry,pin:true)}
     }
@@ -18,80 +14,93 @@ struct SaveMenu:View {
 struct ShelfPanel:View {
     @ObservedObject var model:Model
     let recent:Bool
-    var items:[SavedItem] {recent ? model.shelf.recent:model.shelf.stars}
+    @ObservedObject var relation:Relations
+    let selected:[Entry]
+    let input:String
     var body:some View {
+        let rows=recent ? model.shelf.recent.map{Favorite.item($0,model.catalog.lookup[$0.path])}:model.favorites
         VStack(spacing:0) {
             HStack {
-                Label(recent ? "最近访问":"我的收藏",systemImage:recent ? "clock":"star.fill")
-                    .font(.headline)
+                Label(recent ? "最近访问":"我的收藏",systemImage:recent ? "clock":"star.fill").font(.headline)
                 Spacer()
-                if recent && !items.isEmpty {
+                if recent && !rows.isEmpty {
                     Button("清空记录"){model.shelf.recent=[]}.buttonStyle(.borderless)
                 } else {
-                    Text("\(items.count) 项").foregroundStyle(.secondary)
+                    Text("\(rows.count) 项").foregroundStyle(.secondary)
                 }
             }.padding(16)
             Divider()
-            if items.isEmpty {
+            if !recent {
+                FavoriteActions(model:model,relation:relation,selected:selected,input:input)
+            }
+            if rows.isEmpty {
                 ContentUnavailableView(recent ? "还没有访问记录":"还没有收藏",systemImage:recent ? "clock":"star",
-                    description:Text(recent ? "这里保留在MindDots中访问的最近 30 项。":"右键点文件或文件夹，选择「加入收藏」或「置顶到收藏」。"))
+                    description:Text(recent ? "这里保留在MindDots中访问的最近 30 项。":"点击星标，或用侧栏的＋添加主题、品牌和文件夹。"))
                     .frame(maxHeight:.infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing:1) {
-                        ForEach(items) {item in
-                            let e=model.catalog.lookup[item.path]
-                            HStack(spacing:8) {
-                                Button {if let e {model.openSaved?(e)}} label:{
-                                    HStack(spacing:10) {
-                                        Image(systemName:e==nil ? "exclamationmark.triangle":e?.type=="dir" ? "folder.fill":"doc.text")
-                                            .font(.system(size:17)).foregroundStyle(e==nil ? Color.orange:Color.accentColor).frame(width:22)
-                                        VStack(alignment:.leading,spacing:3){
-                                            Text(e?.type=="dir" ? display(e!.name):e?.name ?? (item.path as NSString).lastPathComponent)
-                                                .lineLimit(1).truncationMode(.middle).fontWeight(.medium)
-                                            Text(e==nil ? "暂时找不到原文件":(e!.parent.split(separator:"/").map{display(String($0))}.joined(separator:" › ")))
-                                                .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer(minLength:2)
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(.plain).disabled(e==nil).help(item.path)
-                                if recent {
-                                    Text(item.seen.formatted(.relative(presentation:.numeric))).font(.caption).foregroundStyle(.secondary)
-                                } else if let e {
-                                    Button{model.mark(e,pin:true)} label:{
-                                        Image(systemName:item.pinned ? "pin.fill":"pin")
-                                            .foregroundStyle(item.pinned ? Color.accentColor:Color.secondary)
-                                    }.buttonStyle(.borderless).help(item.pinned ? "取消置顶":"置顶")
-                                }
-                                Button {
-                                    if recent {model.shelf.recent.removeAll{$0.path==item.path}}
-                                    else {model.shelf.remove(item.path)}
-                                } label:{Image(systemName:"xmark.circle").foregroundStyle(.secondary)}
-                                .buttonStyle(.borderless).help(recent ? "移除此条记录":"取消收藏")
-                            }.padding(.horizontal,10).frame(height:49)
-                            .contextMenu {
-                                if let e {
-                                    if e.previewable {Button("快速查看"){model.preview?(e)}}
-                                    SaveMenu(model:model,entry:e)
-                                    Button("在访达中显示"){model.act(e,reveal:true)}
-                                }
-                            }
-                            Divider().padding(.leading,43)
-                        }
-                    }.padding(.horizontal,6)
-                }
+                List {
+                    if recent {
+                        ForEach(rows){row in line(row)}
+                    } else {
+                        ForEach(rows){row in line(row)}
+                            .onMove{model.moveFavorites($0,to:$1,in:rows)}
+                    }
+                }.listStyle(.plain).scrollContentBackground(.hidden).modifier(TransientScrollIndicator())
             }
         }.frame(width:416,height:368)
     }
+
+    private func line(_ row:Favorite)->some View {
+        HStack(spacing:8) {
+            Button{
+                if recent,case .item(_,let e?)=row.target {model.openSaved?(e)}
+                else {model.openFavorite(row)}
+            }label:{
+                HStack(spacing:10) {
+                    FavoriteIcon(row:row)
+                    VStack(alignment:.leading,spacing:3){
+                        Text(row.title).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
+                        Text(row.subtitle).lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength:0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(row.unavailable).help(row.subtitle)
+            if recent,case .item(let item,_)=row.target {
+                Text(item.seen.formatted(.relative(presentation:.numeric))).font(.caption).foregroundStyle(.secondary)
+            }else{
+                FavoriteDrag(model:model,row:row,limit:Int.max,height:50).frame(width:18,height:28)
+                Button{model.pinFavorite(row)} label:{
+                    Image(systemName:row.pinned ? "pin.fill":"pin").foregroundStyle(row.pinned ? Color.accentColor:Color.secondary)
+                }.buttonStyle(.borderless).help(row.pinned ? "取消置顶":"置顶")
+            }
+            Button{
+                if recent,case .item(let item,_)=row.target {model.shelf.recent.removeAll{$0.path==item.path}}
+                else{model.removeFavorite(row)}
+            }label:{Image(systemName:"xmark.circle").foregroundStyle(.secondary)}
+                .buttonStyle(.borderless).help(recent ? "移除此条记录":"取消收藏")
+        }.frame(height:42)
+        .contextMenu {
+            if !recent {FavoriteMenu(model:model,row:row)}
+            if case .item(_,let e?)=row.target {
+                if e.previewable {Button("快速查看"){model.preview?(e)}}
+                if recent {
+                    SaveMenu(model:model,entry:e)
+                    Button("在访达中显示"){model.act(e,reveal:true)}
+                }
+            }
+        }
+    }
 }
 extension Entry {
-    var previewable:Bool {type != "dir" && type != "alias"}
+    var isShortcut:Bool {type=="alias"}
+    var previewable:Bool {type != "dir" && !isShortcut}
 }
 @MainActor final class FilePreview:NSObject,NSWindowDelegate {
     var panel:NSPanel?
     var quick:QLPreviewView?
     var current:URL?
-    func show(_ url:URL,parent:NSWindow){
+    var afterClose:(()->Void)?
+    func show(_ url:URL,parent:NSWindow,book:PageIndex?,open:@escaping ()->Void){
         if current==url && panel?.isVisible==true {close();return}
         if panel==nil {
             let area=parent.screen?.visibleFrame ?? parent.frame
@@ -100,22 +109,47 @@ extension Entry {
             win.isReleasedWhenClosed=false;win.delegate=self;win.hidesOnDeactivate = !testing
             win.minSize=NSSize(width:420,height:280)
             win.setFrameOrigin(NSPoint(x:area.midX-win.frame.width/2,y:area.midY-win.frame.height/2))
-            let q=QLPreviewView(frame:rect,style:.normal)!
-            q.autostarts=false
-            win.contentView=q;quick=q;panel=win
+            panel=win
         }
         current=url
         panel?.title=url.lastPathComponent
-        quick?.previewItem=url as NSURL
+        if ["ppt","pptx"].contains(url.pathExtension.lowercased()){
+            quick?.close()
+            quick=nil
+            panel?.contentView=NSHostingView(rootView:PresentationPreview(original:url,book:book,open:open))
+        } else {
+            if quick==nil {
+                let q=QLPreviewView(frame:panel?.contentView?.bounds ?? .zero,style:.normal)!
+                q.shouldCloseWithWindow=false
+                q.autostarts=false
+                panel?.contentView=q
+                quick=q
+            }
+            quick?.previewItem=url as NSURL
+        }
         panel?.makeKeyAndOrderFront(nil)
     }
     func close(){panel?.close()}
-    func windowWillClose(_ notification:Notification){current=nil;quick=nil;panel=nil}
+    func windowWillClose(_ notification:Notification){
+        current=nil;quick?.close();quick=nil
+        panel?.contentView=nil
+        panel=nil
+        afterClose?()
+    }
 }
 
 extension Controller {
     func configureTools(){
+        model.scopeFiles={ [weak self] visible in self?.selectionScope(visible:visible) ?? [] }
+        model.singleEntry={ [weak self] in self?.singleSelection() }
+        previewer.afterClose={ [weak self] in self?.model.learning.schedule() }
         model.preview={ [weak self] entry in self?.showPreview(entry) }
+        model.closeShelf={ [weak self] in self?.popover.performClose(nil) }
+        model.openTopic={ [weak self] topic in
+            guard let self else{return}
+            self.popover.performClose(nil)
+            self.relation.restoreFilter(topic.rule)
+        }
         model.openSaved={ [weak self] e in
             guard let self else{return}
             self.popover.performClose(nil)
@@ -123,8 +157,9 @@ extension Controller {
             self.showColumns()
             self.model.navigate(e)
         }
-        keyMonitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){[weak self] event in
+        keyMonitor=NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown]){[weak self] event in
             guard let self else{return event}
+            if event.type == .leftMouseDown {return self.modifiedRowClick(event) ? nil:event}
             return self.handleKey(event) ? nil:event
         }
         if !testing || fixture != nil {
@@ -145,6 +180,7 @@ extension Controller {
         if mods.contains(.command) {
             guard event.window===window,window.attachedSheet==nil,NSApp.modalWindow==nil,!popover.isShown,
                   !(window.firstResponder is NSTextView),relation.pane==nil,previewer.panel?.isVisible != true else{return false}
+            if handleSelectionCommand(event,mods){return true}
             let target:Entry?
             if browsing {
                 let inspected=relation.graphMode ? relation.board.inspectID:nil
@@ -165,9 +201,6 @@ extension Controller {
             case 8:model.copyFile(entry)
             case 15:model.act(entry,reveal:true)
             case 31:model.act(entry)
-            case 51:
-                guard LibraryDisk.allowed(entry.path),!entry.isExternal,!event.isARepeat else{return false}
-                model.trashOriginal(entry)
             default:return false
             }
             return true
@@ -176,6 +209,15 @@ extension Controller {
         if previewer.panel?.isVisible==true && (event.keyCode==49 || event.keyCode==53) {
             if !event.isARepeat {previewer.close()}
             return true
+        }
+        if event.keyCode==53,event.window===window,model.batch.active,relation.pane==nil,
+           !(window.firstResponder is NSTextView),!popover.isShown,window.attachedSheet==nil,NSApp.modalWindow==nil {
+            model.finishSelection();return true
+        }
+        if event.keyCode==53,event.window===window,relation.pane==nil,
+           !(window.firstResponder is NSTextView),!popover.isShown,window.attachedSheet==nil,NSApp.modalWindow==nil {
+            if !browsing,model.highlight != nil {model.highlight=nil;return true}
+            if browsing,!relation.graphMode,!relation.listPick.isEmpty {relation.listPick="";return true}
         }
         if event.keyCode==53,event.window===window,browsing,relation.graphMode,
            relation.pane==nil,!popover.isShown,window.attachedSheet==nil,NSApp.modalWindow==nil {
@@ -203,8 +245,9 @@ extension Controller {
     func showPreview(_ e:Entry) {
         popover.performClose(nil)
         guard e.previewable,let url=model.validURL(e) else{model.refresh();return}
-        previewer.show(url,parent:window)
-        model.visit(e)
+        let book=model.insights.byPath[e.path]?.raw.book
+        previewer.show(url,parent:window,book:book){[weak self] in self?.model.act(e)}
+        model.visit(e,preview:true)
     }
     @objc func favorites(_ sender:Any?){showShelf(false)}
     @objc func recents(_ sender:Any?){showShelf(true)}
@@ -218,7 +261,9 @@ extension Controller {
         let anchor:NSView=target.window==nil ? mode:target
         popover.behavior = .transient
         popover.animates=false
-        popover.contentViewController=NSHostingController(rootView:ShelfPanel(model:model,recent:recent))
+        let files=recent ? [] : model.batch.active ? model.batch.files : singleSelection().map{[$0]} ?? []
+        let input=search.searchField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        popover.contentViewController=NSHostingController(rootView:ShelfPanel(model:model,recent:recent,relation:relation,selected:files,input:input))
         popover.contentSize=NSSize(width:416,height:368)
         popover.show(relativeTo:anchor.bounds,of:anchor,preferredEdge:.minY)
     }

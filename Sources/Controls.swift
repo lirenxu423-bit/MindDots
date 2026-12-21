@@ -14,21 +14,12 @@ extension Entry {
         return modified.formatted(.dateTime.year().month(.twoDigits).day(.twoDigits).locale(Locale(identifier:"zh_CN")))
     }
     var meta88:String {
+        if isShortcut {return "快捷方式 · "+display((parent as NSString).lastPathComponent)}
         let ext=(name as NSString).pathExtension.uppercased()
         return [String(ext.prefix(7)),bytes.map{byteText($0)} ?? "大小未知",time88].filter{!$0.isEmpty}.joined(separator:" · ")
     }
 }
 func byteText(_ n:Int)->String{ByteCountFormatter.string(fromByteCount:Int64(n),countStyle:.file)}
-struct OrderMenu:View {
-    @ObservedObject var state:BoardState
-    var body:some View {
-        Menu {
-            Picker("排序",selection:$state.options.order){
-                Text("智能推荐").tag(3);Text("最近修改").tag(1);Text("文件大小").tag(2);Text("文件名称").tag(0)
-            }
-        }label:{Image(systemName:"arrow.up.arrow.down")}.fixedSize().help("分组内排序").accessibilityLabel("分组内排序")
-    }
-}
 struct EditionBadge:View {
     let model:Model,file:Entry
     var body:some View {
@@ -51,7 +42,11 @@ struct FileButtons:View {
     let model:Model,file:Entry
     var body:some View {
         HStack(spacing:8){
-            Button{model.preview?(file)}label:{Image(systemName:"eye")}.help("快速查看 · 空格").accessibilityLabel("预览 "+file.name)
+            if file.isShortcut {
+                Button{model.act(file)}label:{Image(systemName:"arrow.up.right.square")}.help("打开目标").accessibilityLabel("打开目标 "+file.name)
+            } else {
+                Button{model.preview?(file)}label:{Image(systemName:"eye")}.help("快速查看 · 空格").accessibilityLabel("预览 "+file.name)
+            }
             Button{model.mark(file)}label:{Image(systemName:model.shelf.contains(file.path) ? "star.fill":"star").foregroundStyle(model.shelf.contains(file.path) ? Color.orange:Color.secondary)}.help("切换收藏")
             Button{model.act(file,reveal:true)}label:{Image.revealInFinder}.help("在访达中显示 · ⌘R").accessibilityLabel("定位 "+file.name)
         }.fixedSize().buttonStyle(.borderless).font(.system(size:13))
@@ -133,8 +128,8 @@ struct Coverage:View {
     @ObservedObject var r:Relations
     var body:some View {
         let extra=model.outside
-        Text("三栏 \(model.catalog.allCount) 项   ·   图谱 \(r.docs.count) 份   ·   未单独入图 \(extra.count) 项").font(.headline)
-        Text("三栏保留原始目录入口。关联图谱按文件身份计数，工程库单独浏览。内容相同的独立副本仍各算一份。").foregroundStyle(.secondary)
+        Text("三栏 \(model.catalog.allCount) 项   ·   图谱 \(r.libraryCount) 项   ·   资料 \(r.docs.count) 份   ·   快捷方式 \(r.shortcuts.count) 个").font(.headline)
+        Text("每个快捷方式单独计数，不重复索引目标内容。下方列出快捷方式和其他未单独索引的条目。").foregroundStyle(.secondary)
         if r.busy || model.busy {ProgressView("正在同步，数量可能暂时不一致…")}
         List(extra,id:\.path){f in
             HStack{
@@ -142,7 +137,7 @@ struct Coverage:View {
                     Text(f.name);Text(f.path).foregroundStyle(.secondary).font(.caption).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Text(f.type=="alias" ? "访达替身":r.docs.contains{$0.id==f.identity} ? "同一文件的其他入口":"待同步或暂不可读").font(.callout)
+                Text(f.isShortcut ? "快捷方式":r.docs.contains{$0.id==f.identity} ? "同一文件的其他入口":"待同步或暂不可读").font(.callout)
                 Button("定位"){if f.type=="alias" {
                     let error=model.showInFinder(f.originalURL)
                     if !error.isEmpty {model.report(error)}

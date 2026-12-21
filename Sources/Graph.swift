@@ -34,10 +34,7 @@ typealias GraphData=([Clip],Clip?,[Suggestion],Neighbourhood)
 extension Relations {
     func network()->GraphData{
         if let loaded=networkCache{return loaded}
-        let list=visible
-        let file=list.first{$0.id==rule.chosen}
-        let related=rule.asking ? []:recommendations(list,file)
-        let data=(list,file,related,Neighbourhood(rule,list,file,related))
+        let data=snapshot().network()
         networkCache=data
         return data
     }

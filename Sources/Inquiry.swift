@@ -63,7 +63,8 @@ enum Inquiry {
     }
 }
 @MainActor extension Relations {
-    var digest:String {
+    var digest:String { digest(for:rule,paths:navigationPaths) }
+    func digest(for rule:RuleSet,paths navigationPaths:Set<String>?)->String {
         let scope=navigationPaths.map{signature($0.sorted().joined(separator:"\n"))} ?? ""
         return signature(["inquiry-v5-pages",indexID+scope,rule.query,prefs.excluded,prefs.askFolder ?? "",String(prefs.limit)].joined(separator:"|"))}
     func clearSearchCache(){

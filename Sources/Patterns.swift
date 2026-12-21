@@ -105,7 +105,8 @@ extension Learning {
               let r=relation,let doc=r.docs.first(where:{$0.id==e.identity}),
               !doc.values("材料类型").isEmpty else{return}
         work.record(doc.id,Date())
-        save();schedule()
+        save()
+        if model?.recordingPreview != true {schedule()}
     }
     func setAuto(_ value:Bool){
         work.auto=value;save();schedule(true)
@@ -171,7 +172,7 @@ struct PolicyPanel:View {
             }
             Text("当前 · "+w.current.title).fontWeight(.medium)
             if let prior=w.history.last{
-                Text("回退到「"+prior.title+"」，并暂停自动调整。原件、手动关联和核心关注保持不变。").font(.caption).foregroundStyle(.secondary)
+                Text("回退到「"+prior.title+"」，并暂停自动调整。原件、手动关联和我的收藏保持不变。").font(.caption).foregroundStyle(.secondary)
             }
             if let at=w.lastRollback,!w.auto {Text("已于 "+at.formatted()+" 回退。开启自动调整后再评估。").foregroundStyle(.secondary)}
             if !w.history.isEmpty{

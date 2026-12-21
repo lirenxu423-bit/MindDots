@@ -42,6 +42,11 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     private var middleWidth:CGFloat=255
     // Keep the sidebar controller, selection, expansion and scroll position alive.
     private func swapContent(graph:Bool){
+        if model.batch.active {
+            // A mode switch may narrow the scope. Never keep invisible items selected.
+            let available=Set(selectionScope(visible:false).map(\.selectionID))
+            if !available.isSuperset(of:model.batch.rows.keys) {model.finishSelection()}
+        }
         let splitView=split.splitView
         let width=sidebarWidth()
         if graph {
@@ -65,7 +70,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         guard browsing else{return}
         previousItem?.isEnabled = !relation.stack.isEmpty || !model.stack.isEmpty || model.searchActive
         nextItem?.isEnabled = !relation.forward.isEmpty || !model.future.isEmpty
-        if !composingText && search.searchField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) != relation.rule.query {
+        if typingTask==nil && !composingText && search.searchField.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) != relation.rule.query {
             search.searchField.stringValue=relation.rule.query
         }
     }
@@ -96,6 +101,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     let split=NSSplitViewController()
     var menuItem:NSStatusItem?
     let toolbar=NSToolbar(identifier:"MapToolbar")
+    var typingTask:Task<Void,Never>?
     let search=NSSearchToolbarItem(itemIdentifier:.init("query"))
     var previousItem:NSToolbarItem?
     var nextItem:NSToolbarItem?
@@ -137,7 +143,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
             let current=self.model
             self.previousItem?.isEnabled = !current.stack.isEmpty || current.searchActive
             self.nextItem?.isEnabled = !current.future.isEmpty && !current.searchActive
-            if current.query.isEmpty && !self.search.searchField.stringValue.isEmpty {
+            if self.typingTask==nil && !self.composingText && current.query.isEmpty && !self.search.searchField.stringValue.isEmpty {
                 self.search.searchField.stringValue=""
                 if !self.relation.rule.query.isEmpty {self.relation.typing("")}
             }
@@ -161,6 +167,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         }
         relation.changed={ [weak self] in
             guard let self else{return}
+            self.cancelTyping()
             self.syncColumns()
         }
         if !testing || args.contains("--test-index") {model.indexed={ [weak self] rows in self?.relation.update(rows) }}
@@ -248,7 +255,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         view.addItem(withTitle:"三栏浏览",action:#selector(showColumns),keyEquivalent:"1").target=self
         view.addItem(withTitle:"关联图谱",action:#selector(showRelations),keyEquivalent:"5").target=self
         view.addItem(.separator())
-        view.addItem(withTitle:"收藏与置顶",action:#selector(favorites(_:)),keyEquivalent:"3").target=self
+        view.addItem(withTitle:"我的收藏",action:#selector(favorites(_:)),keyEquivalent:"3").target=self
         view.addItem(withTitle:"最近访问",action:#selector(recents(_:)),keyEquivalent:"4").target=self
         view.addItem(.separator())
         for (title,action,key) in [("后退",#selector(back),"["),("前进",#selector(forward),"]"),("刷新",#selector(refresh),"r")] {
@@ -312,7 +319,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
         if id.rawValue=="favorites" || id.rawValue=="recent" {
             let star=id.rawValue=="favorites"
             let b=star ? starButton:recentButton
-            let label=star ? "收藏与置顶":"最近访问"
+            let label=star ? "我的收藏":"最近访问"
             b.image=NSImage(systemSymbolName:star ? "star":"clock",accessibilityDescription:label)
             b.imagePosition = .imageOnly;b.title="";b.bezelStyle = .toolbar
             b.target=self;b.action=star ? #selector(favorites(_:)):#selector(recents(_:))
@@ -361,17 +368,14 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     @objc func submit(){
         guard let event=NSApp.currentEvent,event.type == .keyDown,[36,76].contains(event.keyCode),
               !composingText else{return}
-        updateSearch()
-        submitSearch()
+        scheduleSearch(submit:true)
     }
     var composingText:Bool {(search.searchField.currentEditor() as? NSTextView)?.hasMarkedText()==true}
     func controlTextDidChange(_ obj:Notification) {
-        guard !composingText else{return}
-        updateSearch()
-        model.learning.reflection.typed(browsing)
+        scheduleSearch()
     }
     func searchFieldDidEndSearching(_ sender:NSSearchField){
-        if sender.stringValue.isEmpty {updateSearch()}
+        if sender.stringValue.isEmpty {scheduleSearch()}
     }
     @objc func closeWindow(){window.performClose(nil)}
     func enableMenuBar(){

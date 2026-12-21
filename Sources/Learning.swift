@@ -135,7 +135,7 @@ struct LearningPanel:View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Text("从标题、正文片段和已核实的模型主题中发现共同点。近期访问、收藏和手动确认会提高推荐顺序，访问影响每两周减半。")
-            Text("智能发现在本机运行，云端反思单独控制。核心关注由你管理。右键主题可隐藏，右键主题下的文件可确认或纠正关联。").foregroundStyle(.secondary)
+            Text("智能发现在本机运行，云端反思单独控制。「我的收藏」由你管理。右键主题可隐藏，右键主题下的文件可确认或纠正关联。").foregroundStyle(.secondary)
             Divider()
             ReflectionPanel(engine:learning.reflection)
             Divider()
@@ -148,7 +148,7 @@ struct LearningPanel:View {
                 }
             }
             Divider()
-            Button("重置学习记录…"){confirm=true}.confirmationDialog("清除工作记录、策略历史、访问偏好和上次推荐？保留核心关注、隐藏项和手动纠错。开启时会重新分析。",isPresented:$confirm){
+            Button("重置学习记录…"){confirm=true}.confirmationDialog("清除工作记录、策略历史、访问偏好和上次推荐？保留我的收藏、隐藏项和手动纠错。开启时会重新分析。",isPresented:$confirm){
                 Button("重置",role:.destructive){learning.clear()}
             }
         }

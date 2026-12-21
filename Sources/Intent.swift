@@ -120,6 +120,7 @@ struct Intent {
         var rows=[MatchNote]()
         let needHistory=["复盘","历史","结案","做过","以前"].contains(where:q.contains)
         for d in docs {
+            if Task.isCancelled {break}
             let t=normalized(d.title),path=normalized(d.e.parent)
             if d.title.contains("项目索引") || d.title=="资料库导航" || t.contains("preview") {continue}
             let fields=normalized(d.business.map(\.value).joined(separator:"|"))

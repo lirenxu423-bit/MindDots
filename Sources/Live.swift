@@ -25,10 +25,14 @@ final class LibraryWatcher {
         return true
     }
     private func relevant(_ path:String)->Bool{
-        let parts=path.split(separator:"/").map(String.init)
-        guard let i=parts.firstIndex(where:{roots.contains($0)}) else{return true}
-        let engineering=parts[i]==roots[1]
-        for name in parts.dropFirst(i+1) {
+        // Only apply library exclusions below our own root. An external source
+        // or an ancestor of the library can itself be named 02_工程库.
+        let prefix=root.path+"/"
+        guard path.hasPrefix(prefix) else{return true}
+        let parts=path.dropFirst(prefix.count).split(separator:"/").map(String.init)
+        guard let branch=parts.first,roots.contains(branch) else{return true}
+        let engineering=branch==roots[1]
+        for name in parts.dropFirst() {
             if name.hasPrefix(".") || name.hasPrefix("~$") {return false}
             if engineering && (excluded.contains(name) || name.hasPrefix("dist-") || name.hasPrefix("build-")) {return false}
         }
@@ -69,6 +73,18 @@ struct SavedItem:Codable,Equatable,Identifiable {
 struct Shelf:Codable,Equatable {
     var stars=[SavedItem]()
     var recent=[SavedItem]()
+    // Optional so pre-topic shelves still decode with their files and pins intact.
+    private var savedTopics:[FavoriteTopic]?
+    var favoriteOrder:[String]?
+    var pinnedLinks:Set<String>?
+    var topics:[FavoriteTopic] {savedTopics ?? []}
+    mutating func saveTopic(_ rule:RuleSet){
+        guard !rule.query.isEmpty,rule.scope != "已选资料",!topics.contains(where:{$0.rule==rule}) else{return}
+        savedTopics=[FavoriteTopic(rule:rule)]+topics
+    }
+    mutating func removeRule(_ id:String){
+        savedTopics=topics.filter{$0.rule.favoriteID != id}
+    }
     static let key="LocalShelf4"
     static func read(_ defaults:UserDefaults)->Shelf {
         guard let data=defaults.data(forKey:key),let shelf=try? JSONDecoder().decode(Self.self,from:data) else{return Self()}
@@ -116,14 +132,27 @@ extension Catalog {
 }
 extension Model {
     func mark(_ item:Entry,pin:Bool=false) {
-        guard let e=catalog.resolve(item.path,item.identity) else{return}
-        if pin {shelf.pin(e)} else {shelf.star(e)}
+        guard let e=catalog.resolve(item.path,item.identity) else{report("找不到这项资料，请刷新后再试。");return}
+        if pin {
+            if let row=favorites.first(where:{$0.id==Favorite.item(SavedItem(e),e).id}){
+                pinFavorite(row)
+            } else {
+                shelf.pin(e)
+            }
+        } else {
+            shelf.star(e)
+            notifyUser(shelf.contains(e.path) ? "已加入收藏" : "已取消收藏")
+        }
     }
-    func visit(_ e:Entry){
+    func visit(_ e:Entry,preview:Bool=false){
+        // Record recents immediately. Let scheduled learning consume the visit
+        // without invalidating the entire graph while Quick Look opens.
+        recordingPreview=preview
+        defer{recordingPreview=false}
         if !testing || fixture != nil {shelf.visit(e);learning.logFile(e);learning.reflection.visit(e)}
     }
     func navigate(_ e:Entry) {
-        if let origin=e.origin{chooseMenu(origin.key);return}
+        if let origin=e.origin,e.path==origin.rawValue{chooseMenu(origin.key);return}
         let parts=e.path.split(separator:"/")
         let next=Location(branch:parts.prefix(2).joined(separator:"/"),sub:e.path)
         if location != next {stack.append(location);future.removeAll()}
@@ -153,7 +182,8 @@ extension Model {
         return (watching || testing ? "自动同步 ":"定时刷新 ")+changed.formatted(date:.omitted,time:.shortened)
     }
     func dragItem(_ entry:Entry,at point:NSPoint)->NSDraggingItem? {
-        guard entry.previewable,let url=validURL(entry) else{return nil}
+        guard entry.type != "dir",!entry.identity.isEmpty,diskIdentity(entry.originalURL)==entry.identity else{return nil}
+        let url=entry.originalURL
         let item=NSDraggingItem(pasteboardWriter:url as NSURL)
         item.setDraggingFrame(NSRect(x:point.x-16,y:point.y-16,width:32,height:32),contents:workspace.icon(forFile:url.path))
         return item

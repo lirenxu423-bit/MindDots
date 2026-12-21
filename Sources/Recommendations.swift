@@ -10,6 +10,7 @@ struct QuestionBar:View {
                 if !r.columnScope.isEmpty {ScopeButton(r:r)}
                 Text(verbatim:r.rule.query).font(.system(size:15,weight:.medium)).lineLimit(2).textSelection(.enabled)
                 Spacer()
+                if r.recommend,let m=r.columnModel {FilterButton(r:r,model:m)}
                 Button("按原词搜索"){r.show(RuleSet(query:r.rule.query,intent:false))}.buttonStyle(.link).fixedSize()
             }
             HStack(spacing:10){

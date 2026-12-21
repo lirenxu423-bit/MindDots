@@ -13,7 +13,7 @@ struct Sheet:View {
     @VState var tab=0
     @VState var selected=""
     var title:String{
-        switch kind{case .cleanup:return "清理建议";case .policy:return "智能分类";case .coverage:return "收录范围";case .editions:return "版本对照";case .settings:return "MindDots设置";case .review:return "发送前预览";case .edit:return "调整关联";case .save:return "保存动态文件夹"}
+        switch kind{case .cleanup:return "清理建议";case .policy:return "智能分类";case .coverage:return "收录范围";case .editions:return "版本对照";case .settings:return "MindDots设置";case .review:return "发送前预览";case .edit:return "调整关联";case .save:return "收藏当前筛选"}
     }
     var body:some View {
         VStack(alignment:.leading,spacing:14){
@@ -36,14 +36,15 @@ struct Sheet:View {
         .onAppear{if kind == .settings && r.showSources{tab=4;r.showSources=false}}.onDisappear{key="";r.queue=[]}
     }
     @ViewBuilder var saving:some View {
-        Text("保存当前搜索和筛选条件，新文件符合条件时自动出现。").foregroundStyle(.secondary)
+        let exists=model.favorites.contains{$0.id==r.savedRule.favoriteID}
+        Text(exists ? "已在「我的收藏」中，无需重复添加。":"将当前搜索和筛选条件加入「我的收藏」，自动显示最新匹配。").foregroundStyle(.secondary)
         TextField("名称，例如 小红书投放复盘",text:$value)
         HStack{
             Spacer()
             Button("保存"){
                 var n=r.notes;let rule=r.savedRule
                 n.saved[squash(value)]=rule;r.commit(n);r.pane=nil
-            }.buttonStyle(.borderedProminent).disabled(squash(value).isEmpty || r.notes.saved[squash(value)] != nil)
+            }.buttonStyle(.borderedProminent).disabled(exists || squash(value).isEmpty || r.notes.saved[squash(value)] != nil)
         }
     }
     @ViewBuilder var editing:some View {

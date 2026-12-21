@@ -70,7 +70,7 @@ struct Index {
                     }
                     add(item,type:"dir")
                 } else if meta.isAliasFile == true {
-                    add(item,type:"alias")
+                    add(item,type:"alias",meta:meta)
                 } else if meta.isRegularFile == true || meta.isPackage == true {
                     let suffix=item.pathExtension.lowercased()
                     if engineering && !allowed.contains(suffix) && !["zip","py","js","cjs","mjs","ts","tsx","jsx","swift","css","sh","yml","yaml"].contains(suffix) {continue}
@@ -183,11 +183,20 @@ struct Catalog {
             }
         }
     }
+    var recordingPreview=false
     @Published var shelf:Shelf = testing ? Shelf():Shelf.read(.standard) {
         didSet {
             guard shelf != oldValue else{return}
             if !testing {shelf.write(.standard)}
-            if !applyingScan && (oldValue.recent != shelf.recent || oldValue.stars != shelf.stars) {
+            if !applyingScan && shelf.stars != oldValue.stars {
+                let removed=Set(oldValue.stars.map(\.path)).subtracting(shelf.stars.map(\.path))
+                if !removed.isEmpty {
+                    let keys=Set(oldValue.stars.filter{removed.contains($0.path)}.map{NavKey.tag("文件",$0.identity)})
+                    let remaining=focus.filter{!removed.contains($0) && !keys.contains($0)}
+                    if remaining != focus {focus=remaining}
+                }
+            }
+            if !applyingScan && !recordingPreview && (oldValue.recent != shelf.recent || oldValue.stars != shelf.stars) {
                 DispatchQueue.main.async{[weak self] in self?.refreshTopics?()}
             }
             if !applyingScan && !searchActive && [NavKey.favorites,NavKey.recent].contains(branch){rebuild()}
@@ -195,9 +204,19 @@ struct Catalog {
     }
     var refreshTopics:(()->Void)?
     var preview:((Entry)->Void)?
+    var closeShelf:(()->Void)?
+    var openTopic:((FavoriteTopic)->Void)?
     var openSaved:((Entry)->Void)?
     var toGraph:((Entry)->Void)?
     var toColumns:((Entry)->Void)?
+    @Published var batch=FileSelection()
+    @Published var editingFiles=false
+    @Published var fileUndo:FileUndo?
+    @Published var trashGrants:[String:String]=testing ? [:]:(UserDefaults.standard.dictionary(forKey:"explicitTrashSources.v1") as? [String:String] ?? [:])
+    let rowViews=NSHashTable<FileTarget>.weakObjects()
+    var taskRowsExpanded=false
+    var scopeFiles:((Bool)->[Entry])?
+    var singleEntry:(()->Entry?)?
     @Published var highlight:String?
     @Published var revealSerial=0
     var hoveredFile:String?
@@ -227,7 +246,9 @@ struct Catalog {
     var complete:(()->Void)?
     var tests:[String]=[]
     var searchActive:Bool {!query.isEmpty || filtering}
+    var cancelSearchInput:(()->Void)?
     func exitFilter(){
+        cancelSearchInput?()
         if let r=searchEngine {
             r.rule=RuleSet()
             r.columnScope=""
@@ -256,9 +277,20 @@ struct Catalog {
                 }
                 if let path=self.highlight,let replacement=delta[path]{self.highlight=replacement}
                 self.applyingScan=true
+                if let path=self.highlight,next.lookup[path]?.identity != self.catalog.lookup[path]?.identity {self.highlight=nil}
+                if self.batch.active && !self.editingFiles && self.batch.rows.values.contains(where:{file in
+                    guard let fresh=next.lookup[file.path] else{return true}
+                    return fresh.identity != file.identity || fresh.originalURL.path != file.originalURL.path
+                }) {self.finishSelection()}
                 self.catalog=next
                 var saved=self.shelf
                 saved.reconcile(next)
+                // Mirror legacy file and folder shortcuts so every star and bulk
+                // operation sees them. Keep unresolved references for later scans.
+                for key in self.focus {
+                    let entry=key.hasPrefix("@文件:") ? next.identities[NavKey.title(key)]:next.folders[delta[key] ?? key]
+                    if let entry,!saved.contains(entry.path) {saved.star(entry)}
+                }
                 if saved != self.shelf {self.shelf=saved}
                 if !delta.isEmpty {
                     func moved(_ loc:Location)->Location {
@@ -300,6 +332,7 @@ struct Catalog {
         rebuild()
     }
     func history(back:Bool){
+        cancelSearchInput?()
         if searchActive {search("");return}
         var list=back ? stack : future
         while let next=list.popLast() {
@@ -321,6 +354,13 @@ struct Catalog {
         rebuild()
     }
     func scopeKey(_ entry:Entry)->String {entry.searchScope}
+    func resetGroupSelection(){
+        let key=[branch,sub,query,scope]
+        if key != lastGroupsKey {
+            collapsedGroups=[];lastGroupsKey=key
+            if batch.active && searchEngine?.rule.scope != "已选资料" {finishSelection()}
+        }
+    }
     func rebuild(){
         scopes=[:]
         // Finder-style directory browsing has always allowed a fresh global search.
@@ -337,28 +377,9 @@ struct Catalog {
             if scopes[scope]==nil && searchEngine?.rule.query != query {scope=""}
             if !scope.isEmpty {results=results.filter{scopeKey($0)==scope}}
         }
-        let key=[branch,sub,query,scope]
-        if key != lastGroupsKey {collapsedGroups=[];lastGroupsKey=key}
+        resetGroupSelection()
         count=results.count
-        let byFolder=Dictionary(grouping:results,by:{$0.parent})
-        var arranged=byFolder.map{key,files in
-            Group(id:key,files:order==0 ? files : insights.sorted(files,order))
-        }
-        arranged.sort{
-            if order==2 {
-                let a=$0.files.first?.bytes ?? 0,b=$1.files.first?.bytes ?? 0
-                if a != b{return a>b}
-            }
-            if order==3 {
-                let a=insights.scores[$0.files.first?.path ?? ""] ?? 0,b=insights.scores[$1.files.first?.path ?? ""] ?? 0
-                if a != b{return a>b}
-            }
-            if order==1 || order==3 {
-                let first=$0.files.first?.modified ?? .distantPast,second=$1.files.first?.modified ?? .distantPast
-                if first != second {return first>second}
-            }
-            return $0.id.localizedStandardCompare($1.id) == .orderedAscending
-        }
+        var arranged=groupEntries(results,order:order,insights:insights)
         if !searchActive && order==0 && [NavKey.favorites,NavKey.recent].contains(branch){
             var positions=[String:Int]()
             for (i,file) in results.enumerated() where positions[file.parent]==nil{positions[file.parent]=i}
@@ -417,4 +438,27 @@ extension Model {
               diskIdentity(url) == entry.identity else { return nil }
         return url
     }
+}
+
+func groupEntries(_ results:[Entry],order:Int,insights:Insights)->[Group] {
+    let byFolder=Dictionary(grouping:results,by:{$0.parent})
+    var arranged=byFolder.map{key,files in
+        Group(id:key,files:order==0 ? files : insights.sorted(files,order))
+    }
+    arranged.sort{
+        if order==2 {
+            let a=$0.files.first?.bytes ?? 0,b=$1.files.first?.bytes ?? 0
+            if a != b{return a>b}
+        }
+        if order==3 {
+            let a=insights.scores[$0.files.first?.path ?? ""] ?? 0,b=insights.scores[$1.files.first?.path ?? ""] ?? 0
+            if a != b{return a>b}
+        }
+        if order==1 || order==3 {
+            let first=$0.files.first?.modified ?? .distantPast,second=$1.files.first?.modified ?? .distantPast
+            if first != second {return first>second}
+        }
+        return $0.id.localizedStandardCompare($1.id) == .orderedAscending
+    }
+    return arranged
 }

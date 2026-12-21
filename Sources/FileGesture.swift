@@ -5,9 +5,12 @@ import AppKit
 struct FileGesture:NSViewRepresentable {
     let model:Model
     let file:Entry
+    var batchOnly=false
     func makeNSView(context:Context)->FileTarget {FileTarget()}
     func updateNSView(_ view:FileTarget,context:Context){
-        view.file=file;view.model=model
+        view.file=file;view.model=model;view.batchOnly=batchOnly
+        model.rowViews.add(view)
+        view.setAccessibilitySelected(model.batch.has(file))
         view.setAccessibilityLabel(file.name)
         view.toolTip=file.path+"  ·  悬停按空格预览，拖动文件名可发送"
     }
@@ -18,11 +21,21 @@ final class FileTarget:NSView,NSDraggingSource {
     var file:Entry?
     var pressed:Entry?
     var start=NSPoint.zero
+    var batchOnly=false
+    var wasSelected=false
+    var deferredClick=false
+    override func hitTest(_ point:NSPoint)->NSView? {
+        if batchOnly,model?.batch.active != true {return nil}
+        return super.hitTest(point)
+    }
     override var acceptsFirstResponder:Bool {true}
     override func accessibilityRole()->NSAccessibility.Role?{.button}
     override func isAccessibilityElement()->Bool{true}
     override func accessibilityPerformPress()->Bool{
-        if let file {model?.act(file);return true}
+        if let file,let model {
+            if model.batch.active {model.selectFile(file)} else {model.act(file)}
+            return true
+        }
         return false
     }
     override func mouseDown(with event:NSEvent) {
@@ -30,26 +43,55 @@ final class FileTarget:NSView,NSDraggingSource {
         window?.makeFirstResponder(self)
         start=event.locationInWindow
         pressed=file
-        model?.highlight=file?.path
+        guard let model,let file else{return}
+        let flags=event.modifierFlags.intersection([.command,.shift])
+        wasSelected=model.batch.has(file)
+        deferredClick=wasSelected && flags.isEmpty
+        if model.batch.active || !flags.isEmpty {
+            if !deferredClick {model.selectFile(file,flags:flags)}
+        }else{model.highlight=file.path}
     }
     override func mouseDragged(with event:NSEvent) {
         let point=event.locationInWindow
         guard let e=pressed,abs(start.x-point.x)+abs(start.y-point.y)>4 else{return}
         pressed=nil
-        if let item=model?.dragItem(e,at:convert(point,from:nil)) {
-            beginDraggingSession(with:[item],event:event,source:self)
-        }
+        guard let model else{return}
+        if model.batch.active && !wasSelected {return}
+        let files=model.batch.has(e) ? model.batch.files:[e]
+        let items=files.compactMap{model.dragItem($0,at:convert(point,from:nil))}
+        guard items.count==files.count else{model.report("部分文件已移动，请重新选择。");return}
+        let session=beginDraggingSession(with:items,event:event,source:self)
+        if items.count>1 {session.draggingFormation = .stack}
     }
     override func mouseUp(with event:NSEvent){
         defer{pressed=nil}
-        guard let e=pressed,e.path==file?.path,bounds.contains(convert(event.locationInWindow,from:nil)),event.clickCount==2 else{return}
-        model?.act(e)
+        guard let e=pressed,e.path==file?.path,bounds.contains(convert(event.locationInWindow,from:nil)) else{return}
+        if deferredClick {model?.selectFile(e)}
+        else if event.clickCount==2 && model?.batch.active != true {model?.act(e)}
     }
     override func menu(for event:NSEvent)->NSMenu? {
         guard let file,let model else{return nil}
         let menu=NSMenu()
         func add(_ text:String,_ action:Selector) {
             menu.addItem(withTitle:text,action:action,keyEquivalent:"").target=self
+        }
+        if model.batch.active {
+            if !model.batch.has(file){model.selectFiles([file])}
+            let count=model.batch.rows.count
+            add("拷贝 \(count) 项",#selector(copySelected))
+            add("收藏／取消收藏",#selector(starSelected))
+            let parent=menu.addItem(withTitle:"指定分类",action:nil,keyEquivalent:"")
+            let sub=NSMenu();parent.submenu=sub
+            for name in ["恢复自动分类"]+model.choices {
+                let item=sub.addItem(withTitle:name,action:#selector(classSelected(_:)),keyEquivalent:"")
+                item.target=self;item.representedObject=name
+            }
+            add("编辑标签…",#selector(tagSelected))
+            add("移动到…",#selector(moveSelected))
+            if model.batch.files.allSatisfy(\.isExternal){add("从收录范围排除…",#selector(excludeSelected))}
+            menu.addItem(.separator())
+            add("将 \(count) 项移到废纸篓…",#selector(trashSelected))
+            return menu
         }
         if let key=model.learning.feedbackTopic(file) {
             add("确认关联「"+NavKey.title(key)+"」",#selector(acceptTopic))
@@ -86,13 +128,23 @@ final class FileTarget:NSView,NSDraggingSource {
         if file.previewable && LibraryDisk.allowed(file.path) {
             menu.addItem(.separator())
             add("调整关联…",#selector(editLinks))
-            add(model.focus.contains(NavKey.tag("文件",file.identity)) ? "取消文件关注":"固定文件到核心关注",#selector(focusFile))
             menu.addItem(.separator())
             add("重命名原件…",#selector(renameFile))
             add("移动原件到…",#selector(moveFile))
-            add("移到废纸篓…",#selector(trashFile))
+        }
+        if file.isShortcut || file.isExternal || LibraryDisk.allowed(file.path) {
+            add(file.isShortcut ? "删除快捷方式…":"移到废纸篓…",#selector(trashFile))
         }
         return menu
+    }
+    @objc func copySelected(){if let model{model.copyFiles(model.batch.files)}}
+    @objc func starSelected(){if let model{model.starFiles(model.batch.files)}}
+    @objc func tagSelected(){if let model{model.tagPanel(model.batch.files)}}
+    @objc func moveSelected(){if let model{model.chooseBatchFolder(model.batch.files)}}
+    @objc func excludeSelected(){if let model{model.hideExternal(model.batch.files)}}
+    @objc func trashSelected(){if let model{model.requestDiskChange(model.batch.files)}}
+    @objc func classSelected(_ sender:NSMenuItem){
+        if let model,let name=sender.representedObject as? String {model.classifyFiles(model.batch.files,as:name=="恢复自动分类" ? nil:name)}
     }
     @objc func assignClass(_ sender:NSMenuItem){
         if let file,let name=sender.representedObject as? String{model?.assign(file,name=="恢复自动分类" ? nil:name)}
@@ -101,7 +153,6 @@ final class FileTarget:NSView,NSDraggingSource {
     @objc func markFinal(){if let file{model?.finalize(file)}}
     @objc func editions(){if let file{model?.versionsOf(file)}}
     @objc func editLinks(){if let file{model?.editFileLinks(file)}}
-    @objc func focusFile(){if let file,let model {let key=NavKey.tag("文件",file.identity);model.setPinned(key,!model.focus.contains(key))}}
     @objc func renameFile(){if let file {model?.renameOriginal(file)}}
     @objc func moveFile(){if let file {model?.chooseDestination(file)}}
     @objc func trashFile(){if let file {model?.trashOriginal(file)}}

@@ -54,6 +54,16 @@ enum LibraryDisk {
         try manager.copyItem(at:source,to:to)
         return to
     }
+    static func pasteCopy(_ source:URL,identity:String,to folder:Entry)throws->URL {
+        guard source.isFileURL,!identity.isEmpty,diskIdentity(source)==identity else{throw AtlasError("源文件已改变。")}
+        guard let relative=relative(source) else{return try importCopy(source,to:folder)}
+        guard allowed(relative),source.standardizedFileURL.path==source.resolvingSymlinksInPath().path else{throw AtlasError("仅可复制资料库内普通文件。")}
+        let attrs=try source.resourceValues(forKeys:[.isRegularFileKey,.isAliasFileKey])
+        guard attrs.isRegularFile==true,attrs.isAliasFile != true else{throw AtlasError("不复制目录或快捷方式目标。")}
+        let dest=try destination(folder,source.lastPathComponent)
+        try manager.copyItem(at:source,to:dest)
+        return dest
+    }
     static func trash(_ file:Entry)throws->URL?{
         let path=try checked(file)
         var trashed:NSURL?
@@ -125,8 +135,7 @@ enum LibraryDrop {
         }
     }
     func trashOriginal(_ file:Entry){
-        guard confirmChange("移到废纸篓",file.path+"\n\n这会移除磁盘原件，所有关联入口都会受到影响。可从访达的废纸篓恢复。") else{return}
-        finishDisk{_ = try LibraryDisk.trash(file);return nil}
+        requestDiskChange([file])
     }
     func chooseDestination(_ file:Entry){
         let picker=NSOpenPanel();picker.canChooseFiles=false;picker.canChooseDirectories=true
@@ -136,6 +145,36 @@ enum LibraryDrop {
         guard let key=LibraryDisk.relative(url),let dir=catalog.folders[key] else{report("请在资料库中选择已有文件夹。");return}
         finishDisk{try LibraryDisk.move(file,to:dir)}
     }
+    func pasteFiles(_ urls:[URL],suggested:Entry?) {
+        guard !urls.isEmpty,!editingFiles else{return}
+        let picker=NSOpenPanel()
+        picker.canChooseFiles=false;picker.canChooseDirectories=true;picker.canCreateDirectories=false
+        picker.directoryURL=suggested.flatMap{try? LibraryDisk.checked($0,dir:true)} ?? root.appendingPathComponent(roots[0])
+        picker.prompt="粘贴副本"
+        picker.message="为 \(urls.count) 个文件选择资料库中的真实文件夹。保留原件，不覆盖同名文件。"
+        guard picker.runModal() == .OK,let url=picker.url else{return}
+        guard let key=LibraryDisk.relative(url),let dir=catalog.folders[key],
+              (try? LibraryDisk.checked(dir,dir:true)) != nil else{report("请选择资料库内的真实目录。");return}
+        let sources=urls.map{($0,diskIdentity($0))}
+        editingFiles=true
+        DispatchQueue.global(qos:.userInitiated).async{
+            var errors=[String]()
+            for (u,id) in sources {
+                let scoped=u.startAccessingSecurityScopedResource()
+                defer{if scoped{u.stopAccessingSecurityScopedResource()}}
+                do{_=try LibraryDisk.pasteCopy(u,identity:id,to:dir)}
+                catch{errors.append(u.lastPathComponent+" · "+error.localizedDescription)}
+            }
+            let failures=errors
+            DispatchQueue.main.async {
+                self.editingFiles=false
+                self.refresh()
+                let message="已粘贴 \(sources.count-failures.count) 项到「\(dir.name)」"
+                if failures.isEmpty {self.notifyUser(message)}
+                else {self.report(message+"，\(failures.count) 项未完成。\n"+failures.prefix(4).joined(separator:"\n"))}
+            }
+        }
+    }
     func importPanel(_ folder:Entry){
         let panel=NSOpenPanel()
         panel.allowsMultipleSelection=true;panel.prompt="复制导入"
@@ -144,6 +183,18 @@ enum LibraryDrop {
     }
     func receive(_ urls:[URL],_ target:LibraryDrop,externalOnly:Bool=false){
         guard !urls.isEmpty else{return}
+        if case .star=target {
+            let indexed=Dictionary(catalog.ordered.map{($0.originalURL.standardizedFileURL.path,$0)},uniquingKeysWith:{first,_ in first})
+            var next=shelf
+            for url in urls {
+                guard let item=indexed[url.standardizedFileURL.path],!item.identity.isEmpty,
+                      item.identity==diskIdentity(url) else{report("仅支持收藏已收录的文件或文件夹。");return}
+                if !next.contains(item.path){next.star(item)}
+            }
+            shelf=next
+            notifyUser("已加入我的收藏")
+            return
+        }
         var files=[Entry](),outside=[URL]()
         for u in urls {
             if case .folder=target,LibraryDisk.relative(u)==nil{outside.append(u);continue}
@@ -155,6 +206,7 @@ enum LibraryDrop {
         }
         if case .folder(let dir)=target {
             guard files.isEmpty || outside.isEmpty else{report("请分开操作库内移动和库外导入。");return}
+            if files.count>1 {requestDiskChange(files,folder:dir);return}
             if !files.isEmpty && !confirmChange("移动原件",files.prefix(4).map(\.name).joined(separator:"\n")+"\n共 \(files.count) 项，移到 "+dir.path+"。原路径将改变。"){return}
             let count=urls.count
             DispatchQueue.global(qos:.userInitiated).async{[files,outside] in
@@ -182,8 +234,7 @@ enum LibraryDrop {
                 switch target {
                 case .tag(let key):try link(file,key)
                 case .pin:setPinned(NavKey.tag("文件",file.identity),true)
-                case .star:if !shelf.contains(file.path){mark(file)}
-                case .folder:break
+                case .star,.folder:break
                 }
             }
             notifyUser(target.hint)
@@ -229,7 +280,9 @@ struct OriginalActions:View{
             Divider()
             Button("重命名原件…"){model.renameOriginal(file)}
             Button("移动原件到…"){model.chooseDestination(file)}
-            Button("移到废纸篓…",role:.destructive){model.trashOriginal(file)}
+        }
+        if file.isExternal || file.isShortcut || LibraryDisk.allowed(file.path) {
+            Button(file.isShortcut ? "删除快捷方式…":"移到废纸篓…",role:.destructive){model.trashOriginal(file)}
         }
     }
 }

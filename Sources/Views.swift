@@ -95,6 +95,7 @@ private struct DocumentRow:View {
         HStack(spacing:9) {
             SwiftUI.Group {
                 HStack(spacing:10) {
+                    if model.batch.active {SelectionMark(selected:model.batch.has(file))}
                     Image(nsImage:icon).resizable().scaledToFit().frame(width:24,height:24)
                     Text(file.type=="alias" ? display(file.name):file.name)
                         .lineLimit(1).truncationMode(.middle)
@@ -124,7 +125,7 @@ private struct DocumentRow:View {
                     .frame(width:24,height:24).contentShape(Rectangle())
             }.buttonStyle(.plain).help("在访达中显示").accessibilityLabel("在访达中显示"+file.name)
         }.padding(.horizontal,7)
-        .background(model.highlight==file.path ? Color.accentColor.opacity(0.18):hover ? Color.accentColor.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:7))
+        .background((model.batch.has(file) || model.highlight==file.path) ? Color.accentColor.opacity(0.18):hover ? Color.accentColor.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:7))
         .onHover{inside in
             hover=inside
             if inside {model.hoveredFile=file.path}
@@ -156,6 +157,7 @@ private struct DocumentRow:View {
 }
 
 struct Documents:View {
+    @VState private var selectionHeight:CGFloat=0
     @VState private var expandedQuery:String?
     var selection:SearchResult? {
         guard model.searchActive,let r=model.searchEngine,r.rule.asking,r.rule.query==model.query else{return nil}
@@ -170,38 +172,38 @@ struct Documents:View {
     }
     var body:some View {
         VStack(spacing:0) {
-            HStack(spacing:10) {
-                Image(systemName:model.searchActive ? "magnifyingglass" : "folder.fill")
-                    .font(.system(size:25)).foregroundStyle(Color.accentColor)
-                Text(model.heading).font(.title2.bold()).lineLimit(1)
-                Text("\(model.count) 项").foregroundStyle(.secondary)
-                Spacer()
-                if !model.groups.isEmpty && (selection==nil || expandedQuery==model.query || model.searchEngine?.shortlist.isEmpty==true) {
-                    let folded = model.groups.contains{model.collapsedGroups.contains($0.id)}
-                    Button{model.foldAll(!folded)}label:{
-                        Image(systemName:folded ? "arrow.up.left.and.arrow.down.right":"arrow.down.right.and.arrow.up.left")
-                    }.help(folded ? "全部展开":"全部收起").accessibilityLabel(folded ? "全部展开":"全部收起")
-                }
-                Picker("排序",selection:Binding(get:{model.order},set:{model.order=$0;model.rebuild()})){
-                    Label("智能推荐",systemImage:"sparkles").tag(3)
-                    Label("文件大小",systemImage:"internaldrive").tag(2)
-                    Label("名称",systemImage:"textformat.abc").tag(0)
-                    Label("最近修改",systemImage:"clock").tag(1)
-                }.pickerStyle(.menu).labelsHidden().fixedSize().help("各文件夹内的排序方式")
-                if !model.virtual && !model.searchActive,let dir=model.catalog.folders[model.sub],LibraryDisk.allowed(dir.path) {
-                    Menu{FolderActions(model:model,dir:dir)}label:{Image(systemName:"folder.badge.plus")}
-                        .fixedSize().help("在当前目录新建文件夹或导入文件")
-                }
-                if let folder=model.activeFolder {
-                    Button("在访达中打开"){model.folder(folder)}.help("打开所选文件夹")
-                }
-            }.padding(.horizontal,21).frame(height:58)
-            Divider().padding(.horizontal,20)
+            if model.batch.active {
+                BatchToolbar(model:model)
+            } else {
+                HStack(spacing:8) {
+                    Image(systemName:model.searchActive ? "magnifyingglass":"folder.fill")
+                        .font(.system(size:19)).foregroundStyle(Color.accentColor)
+                    Text(model.heading).font(.title3.bold()).lineLimit(1).truncationMode(.middle)
+                    Text("\(model.showingFavoriteLinks ? model.favorites.count : model.count) 项").foregroundStyle(.secondary).fixedSize()
+                    Spacer(minLength:0)
+                    if !model.virtual && !model.searchActive,let dir=model.catalog.folders[model.sub],LibraryDisk.allowed(dir.path) {
+                        Menu{FolderActions(model:model,dir:dir)}label:{Image(systemName:"folder.badge.plus")}
+                            .fixedSize().help("在当前目录新建文件夹或导入文件")
+                    }
+                    if let folder=model.activeFolder {
+                        Button{model.folder(folder)}label:{Image(systemName:"folder")}.help("在访达中打开")
+                    }
+                    if let r=model.searchEngine,!model.onlyFavoriteLinks {
+                        if selection==nil || expandedQuery==model.query || r.shortlist.isEmpty {
+                            ResultTools(r:r,model:model,mode:.columns)
+                        } else {FilterButton(r:r,model:model,columns:true)}
+                    }
+                }.padding(.horizontal,14).frame(height:50)
+                if let r=model.searchEngine {FilterStrip(r:r)}
+            }
+            Divider().padding(.horizontal,16)
+            FavoriteDestinations(model:model)
             if let r=model.searchEngine { OCRStatus(r:r) }
-            if model.searchActive,let r=model.searchEngine {
+            if model.searchActive,let r=model.searchEngine,!r.rule.hasFilters {
                 SearchStatus(r:r,columns:true)
             }
-            if model.groups.isEmpty {
+            if model.onlyFavoriteLinks {Spacer()}
+            else if model.groups.isEmpty {
                 if model.busy {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
                 else {
                     ContentUnavailableView(model.searchActive ? "没有匹配的资料":model.virtual ? "暂无资料":"当前目录没有可显示的资料",systemImage:model.searchActive ? "magnifyingglass":"folder",
@@ -226,6 +228,7 @@ struct Documents:View {
                         ForEach(model.groups){group in
                             let folded=model.collapsedGroups.contains(group.id)
                             HStack(spacing:4) {
+                            SelectGroup(model:model,files:group.files)
                             Button {model.toggleGroup(group.id)} label:{
                                 HStack(spacing:7){
                                     Image(systemName:folded ? "chevron.right":"chevron.down").font(.caption2).frame(width:10)
@@ -239,6 +242,13 @@ struct Documents:View {
 
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain).help((folded ? "展开 ":"收起 ")+group.id)
+                            if let folder=model.catalog.folders[group.id] {
+                                let saved=model.shelf.contains(folder.path)
+                                Button{model.mark(folder)}label:{
+                                    Image(systemName:saved ? "star.fill":"star").frame(width:22,height:24)
+                                        .foregroundStyle(saved ? Color.orange:Color.secondary)
+                                }.buttonStyle(.borderless).help(saved ? "取消收藏文件夹":"收藏文件夹")
+                            }
                             Button{model.folder(group.id)}label:{Image(systemName:"arrow.up.right").frame(width:26,height:26)}
                                 .buttonStyle(.borderless).padding(.trailing,4).help("在访达中打开 "+group.id)
                             }.background(Color(nsColor:.quaternarySystemFill),in:RoundedRectangle(cornerRadius:7)).padding(.top,10).padding(.bottom,2)
@@ -257,7 +267,11 @@ struct Documents:View {
                         }
                         }
                     }.padding(.horizontal,16).padding(.bottom,16)
-                }.id([model.branch,model.sub,model.query,model.scope])
+                    .frame(maxWidth:.infinity,minHeight:selectionHeight,alignment:.topLeading)
+                    .background(Color.clear.contentShape(Rectangle()).onTapGesture{model.finishSelection()})
+                }.overlay{SelectionCanvas(model:model)}
+                .onScrollGeometryChange(for:CGFloat.self){$0.containerSize.height} action:{_,h in selectionHeight=h}
+                .id([model.branch,model.sub,model.query,model.scope])
                 .task(id:model.revealSerial){
                     guard let path=model.highlight else{return}
                     await Task.yield()
@@ -267,7 +281,8 @@ struct Documents:View {
             }
         }
         .libraryDrop(model,model.groups.isEmpty && !model.virtual && !model.searchActive && LibraryDisk.allowed(model.sub) ? model.catalog.folders[model.sub].map(LibraryDrop.folder):nil)
-        .onChange(of:model.query){_,_ in expandedQuery=nil}
+        .onChange(of:model.query){_,_ in expandedQuery=nil;model.taskRowsExpanded=false}
+        .onChange(of:expandedQuery){_,value in model.taskRowsExpanded=value==model.query}
         .onChange(of:model.order){_,_ in if selection != nil {expandedQuery=model.query}}
         .alert("MindDots",isPresented:Binding(get:{!model.message.isEmpty},set:{if !$0 {model.message=""}})){
             Button("好",role:.cancel){model.message=""}

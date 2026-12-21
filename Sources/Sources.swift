@@ -47,6 +47,7 @@ enum Origin:String,CaseIterable,Codable,Identifiable {
 }
 struct Sources:Codable,Equatable {
     var excludedNames=Set<String>()
+    var hiddenFiles:Set<String>?
     var paths=[String:String]()
     var bookmarks=[String:Data]()
     static let storageKey="external-sources-v1"
@@ -165,7 +166,7 @@ extension Index{
                 guard v.isRegularFile==true,Sources.accept(file),v.ubiquitousItemDownloadingStatus != .notDownloaded,
                       (v.fileSize ?? 0)>0,file.path==file.resolvingSymlinksInPath().path else{continue}
                 let id=diskIdentity(file)
-                guard !id.isEmpty,seen.insert(id).inserted else{continue}
+                guard !id.isEmpty,settings.hiddenFiles?.contains(id) != true,seen.insert(id).inserted else{continue}
                 let label=(kind.attachment || kind == .vault) ? kind:(Origin.identify(file,under:base) ?? kind)
                 guard settings.enabled(label) else{continue}
                 let parts=file.path.dropFirst(base.path.count).split(separator:"/").map(String.init)
@@ -207,6 +208,7 @@ extension Model {
         if reset {next.paths[kind.rawValue]=nil;next.bookmarks[kind.rawValue]=nil}
         if on {next.excludedNames.remove(kind.rawValue)}else{next.excludedNames.insert(kind.rawValue)}
         if !testing{UserDefaults.standard.set(try? JSONEncoder().encode(next),forKey:Sources.storageKey)}
+        if !on || reset || chosen != nil {setTrashGrant(kind,false)}
         sources=next
         if !on && branch==kind.key {choose(allKey)}
         sourcesChanged?()
@@ -227,7 +229,7 @@ struct SourceBadge:View {
     let entry:Entry
     var body:some View{
         if let origin=entry.origin{
-            Text(origin.rawValue).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize().help("只读来源 · "+entry.originalURL.path)
+            Text(origin.rawValue).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize().help("外部来源 · "+entry.originalURL.path)
         }
     }
 }
@@ -235,7 +237,7 @@ struct SourcePanel:View{
     @ObservedObject var model:Model
     var body:some View{
         VStack(alignment:.leading,spacing:8){
-            Text("外部文件仅在本机索引，可搜索和关联。不会自动搬运、删除或发送给 DeepSeek。").font(.callout)
+            Text("左侧开关控制收录。删除原件需按来源单独授权，默认关闭。外部文件不会自动删除或发送给 DeepSeek。").font(.callout).fixedSize(horizontal:false,vertical:true)
             ForEach(Origin.allCases){kind in
                 let summary=model.catalog.source.details[kind] ?? OriginSummary()
                 let enabled=model.sources.enabled(kind)
@@ -252,12 +254,19 @@ struct SourcePanel:View{
                     if kind.attachment || kind == .vault || !summary.issue.isEmpty || model.sources.paths[kind.rawValue] != nil {
                         Button("选择…"){model.selectFolder(kind)}.controlSize(.small)
                     }
+                    Toggle("允许删除原件",isOn:Binding(get:{model.trashEnabled(kind)},set:{model.toggleGrant(kind,$0)}))
+                        .toggleStyle(.checkbox).controlSize(.small).fixedSize()
+                        .disabled(!enabled || model.sources.grantScope(kind)==nil || model.editingFiles)
+                        .help("仅授权删除「"+kind.rawValue+"」的原件，每次仍需确认")
                     if model.sources.paths[kind.rawValue] != nil{
                         Button{model.updateSource(kind,enabled,reset:true)}label:{Image(systemName:"arrow.uturn.backward")}.buttonStyle(.plain).help("恢复默认来源")
                     }
                 }
             }
             Divider()
+            if let ids=model.sources.hiddenFiles,!ids.isEmpty {
+                Button("重新收录已排除的 \(ids.count) 项"){model.setHiddenFiles([])}
+            }
             Text("微信、飞书只读取已保存的文件。按来源计数，每份只计一次。无标记文件按所在目录归类。聊天数据库、应用缓存、隐藏文件、链接及未下载的云文件不参与。").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
     }

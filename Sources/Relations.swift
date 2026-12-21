@@ -10,17 +10,19 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     @Published var columnScope=""
     @Published var navigationPaths:Set<String>? {didSet{networkCache=nil}}
     func inNavigation(_ d:Clip)->Bool {navigationPaths?.contains(d.e.path) ?? true}
-    private var rendered:(String,Int,BoardData)?
+    private var sortedList:(order:Int,scope:String,items:[Clip])?
+    var rendered:(String,Int,BoardData)? {didSet{sortedList=nil}}
     var networkCache:GraphData? {didSet{rendered=nil}}
     let board=BoardState()
-    @Published var insights=Insights(){didSet{networkCache=nil;rendered=nil}}
+    var searchRevision=0
+    @Published var insights=Insights(){didSet{searchRevision+=1;networkCache=nil}}
     var versionPath=""
     @Published var cleaning=false
     @Published var recommend=false
     @Published var findings:SearchResult? {didSet{networkCache=nil;notifyResults()}}
     @Published var searching=false
     @Published var progress=""
-    var cached=[String:SearchResult]()
+    var cached=[String:SearchResult](){didSet{searchRevision+=1}}
     var searchID=UUID()
     var inquiry:Task<Void,Never>?
     var indexID=""
@@ -29,10 +31,13 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     var onIndexReady:(()->Void)?
     var pageWords=[String]()
     var hitCache=[String:[PageHit]]()
-    @Published var docs=[Clip](){didSet{networkCache=nil;hitCache.removeAll()}}
-    @Published var rule=RuleSet(){didSet{if oldValue != rule { if rule.home || !rule.chosen.isEmpty || (oldValue.query != rule.query && rule.query.isEmpty) {columnScope=""};networkCache=nil;listPick="";board.transition(oldValue,rule);resetQuestion();requestScores() }}}
+    private(set) var shortcuts=[Clip]()
+    var libraryCount:Int {docs.count+shortcuts.count}
+    @Published var docs=[Clip](){didSet{searchRevision+=1;networkCache=nil;hitCache.removeAll()}}
+    var installingSearch=false
+    @Published var rule=RuleSet(){didSet{if oldValue != rule { if rule.home || !rule.chosen.isEmpty || (oldValue.query != rule.query && rule.query.isEmpty) {columnScope=""};networkCache=nil;listPick="";board.transition(oldValue,rule);if !installingSearch {resetQuestion();requestScores()} }}}
     @Published var listPick=""
-    @Published var graphMode=true
+    @Published var graphMode=true {didSet{if oldValue != graphMode {board.pick=nil;board.inspectID=nil;listPick=""}}}
     @Published var vectorCount = -1
     @Published var similarity=[String:Float](){didSet{networkCache=nil;notifyResults()}}
     var generation=0
@@ -42,42 +47,20 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     @Published var notes=Notes()
     @Published var needsAccess=false
     @Published var authorizing=false
-    @Published var prefs=Preferences()
+    @Published var prefs=Preferences(){didSet{searchRevision+=1}}
     @Published var pane:Pane?
     var showSources=false
     @Published var notice=""
     @Published var status="等待目录"
     @Published var report="尚未连接"
     @Published var processing=false
-    @Published var marked=Set<String>(){didSet{networkCache=nil}}
+    @Published var marked=Set<String>(){didSet{if rule.scope=="已选资料" {networkCache=nil}}}
     @Published var queue=[RequestItem]()
     @Published var facets=[String:[String:Int]]()
     @Published var stack=[RuleSet](); @Published var forward=[RuleSet]()
     @Published var selectedSheetID=""
     @Published var undoNotes:Notes?
-    var visible:[Clip]{
-        if rule.asking {
-            let map=Dictionary(uniqueKeysWithValues:docs.map{($0.id,$0)})
-            return findings?.notes.compactMap{map[$0.id]}.filter(inNavigation) ?? []
-        }
-        let result=searchableFiles.filter{d in
-            guard inNavigation(d) else{return false}
-            switch rule.scope {
-            case "最近加入":if d.raw.first==nil{return false}
-            case "待核对":if !d.needsReview{return false}
-            case "相同内容":if d.raw.hash.map({(copies[$0] ?? 0)<2}) ?? true {return false}
-            case "已选资料":if !marked.contains(d.id){return false}
-            case "智能分析":if !d.hasAI{return false}
-            default:break
-            }
-            return rule.fits(d)
-        }
-        if rule.scope=="相同内容" {return result.sorted{($0.raw.hash ?? "")<($1.raw.hash ?? "")}}
-        let terms=rule.terms
-        if terms.isEmpty{return result}
-        let scored=result.map{($0,Float($0.matchInfo(terms).0)+(rule.chosen.isEmpty ? (similarity[$0.id] ?? 0)*4:0))}
-        return scored.sorted{$0.1>$1.1}.map{$0.0}
-    }
+    var visible:[Clip] { networkCache?.0 ?? snapshot().visible }
     var fullBoardData:BoardData {
         let o=board.options, reach=Int(o.reach.rounded())
         if let (a,n,data)=rendered,a==o.axis+String(o.order) && n==reach{return data}
@@ -86,6 +69,15 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
         return data
     }
     var listFiles:[Clip] {
+        if !graphMode && board.options.order != 3 {
+            let data=boardData
+            if let sortedList,sortedList.order==board.options.order,sortedList.scope==columnScope {return sortedList.items}
+            let files=data.list
+            let index=Dictionary(files.map{($0.e.path,$0)},uniquingKeysWith:{a,_ in a})
+            let ordered=insights.sorted(files.map(\.e),board.options.order).compactMap{index[$0.path]}
+            sortedList=(board.options.order,columnScope,ordered)
+            return ordered
+        }
         if rule.chosen.isEmpty && (rule.scope=="相同内容" || rule.scope=="最近加入") {
             let ids=Set(boardData.list.map(\.id))
             return visible.filter{ids.contains($0.id)}
@@ -150,14 +142,15 @@ enum Pane:String,Identifiable {case settings,review,edit,save,cleanup,coverage,e
     }
     func finish(_ result:Batch){
         busy=false;lastRefresh=result.refreshed
+        shortcuts=result.shortcuts
         docs=result.docs.sorted{a,b in
             let t=a.raw.first ?? .distantPast,u=b.raw.first ?? .distantPast
             if t != u{return t>u}
             return (a.e.modified ?? .distantPast) > (b.e.modified ?? .distantPast)
         }
-        marked.formIntersection(Set(docs.map(\.id)))
+        marked.formIntersection(Set((docs+shortcuts).map(\.id)))
         recompute()
-        status="\(docs.count) 份 · \(docs.filter{!$0.raw.text.isEmpty}.count) 份有正文"
+        status="\(libraryCount) 项 · \(docs.filter{!$0.raw.text.isEmpty}.count) 份有正文 · \(shortcuts.count) 个快捷方式"
         if result.missing>0 {status+=" · \(result.missing) 暂不可读"}
         if prefs.automatic && prefs.enabled && !testing && !rebuildPending {
             var ids=Set(result.newIDs)

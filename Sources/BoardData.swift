@@ -10,6 +10,8 @@ struct BoardOptions {
     var fit=false
 }
 @MainActor final class BoardState:ObservableObject {
+    // Pace only the initial mount after a typed query. Ordinary scrolling is immediate.
+    var searchStarted:ContinuousClock.Instant?
     @Published var inspectID:String?
     @Published var pick:BoardPick?
     func select(_ branch:String,_ id:String){
@@ -23,17 +25,18 @@ struct BoardOptions {
         if old.boardID==next.boardID{return}
         if previous.count>100{previous.removeAll()}
         previous[old.boardID]=options
-        options=previous[next.boardID] ?? BoardOptions()
+        var restored=previous[next.boardID] ?? BoardOptions()
+        restored.reach=Double(next.reachLimit ?? 3)
+        options=restored
     }
     func display(_ value:Int){
         var next=options
         next.display=value;next.exceptions=[:]
-        if value==1 {next.reach=3}
         options=next
     }
 }
 extension RuleSet{
-    var boardID:String{scope+"|"+query+"|"+filters.keys.sorted().map{$0+"="+filters[$0]!.sorted().joined(separator:"/")}.joined(separator:"|")+"|"+chosen+(asking ? "|intent":"")}
+    var boardID:String{String(reachLimit ?? 3)+"|"+scope+"|"+query+"|"+filters.keys.sorted().map{$0+"="+filters[$0]!.sorted().joined(separator:"/")}.joined(separator:"|")+"|"+chosen+(asking ? "|intent":"")}
 }
 struct Branch:Identifiable {
     var name:String
@@ -63,11 +66,12 @@ struct BoardData {
     var total=0
     var direct=0
     var header=""
-    init(_ q:RuleSet,_ source:GraphData,_ options:BoardOptions,_ answer:SearchResult?=nil,_ info:Insights=Insights()) {
+    init(_ q:RuleSet,_ source:GraphData,_ options:BoardOptions,_ answer:SearchResult?=nil,_ info:Insights=Insights(), reasons:[String:String]=[:]) {
         let (hits,pick,suggestions,net)=source
         focus=pick;header=pick?.title ?? q.title
         let selectedAxis=options.axis
         let custom=selectedAxis != "智能分组" && selectedAxis != "原始目录"
+        let terms=q.terms
         let term=normalized(q.query)
         let brand=q.filters["品牌"]?.first ?? hits.flatMap{$0.values("品牌")}.first{normalized($0)==term}
         let context=pick.map{[$0]} ?? hits
@@ -81,14 +85,18 @@ struct BoardData {
             docsByGroup[b.id]?.why[doc.id]=reason
             if rank==1 {directIDs.insert(doc.id)}
         }
+        func appendShortcut(_ d:Clip){
+            append("快捷方式",1,"arrowshape.turn.up.right",d,d.e.parent,"访达替身")
+        }
         if custom || (selectedAxis=="原始目录" && (!q.home || answer != nil)) {
             var base=options
             base.axis="智能分组"
-            let all=BoardData(q,source,base,answer,info)
+            let all=BoardData(q,source,base,answer,info,reasons:reasons)
             labels=all.labels
             var seen=Set<String>()
             for branch in all.branches {
                 for d in branch.items where seen.insert(d.id).inserted {
+                    if d.e.isShortcut {appendShortcut(d);continue}
                     let reason=branch.why[d.id] ?? d.e.parent
                     if d.id==pick?.id {
                         append("当前文件",1,"doc.text",d,reason,"原件")
@@ -122,6 +130,7 @@ struct BoardData {
             }
             var groupsByID=[String:String]()
             for d in context {
+                if d.e.isShortcut {appendShortcut(d);continue}
                 let parts=d.e.path.split(separator:"/").map(String.init)
                 let folder=parts.count>2 ? display(parts[1]):"资料库"
                 let proj=d.values("项目").first
@@ -143,7 +152,7 @@ struct BoardData {
                     append(folder=="资料库" ? "根目录文件":folder,1,symbols[parts.count>1 ? parts[1]:""] ?? "folder",d,d.e.parent,"所在分类")
                     continue
                 }
-                let match=d.matchInfo(q.terms).1
+                let match=reasons[d.id] ?? d.matchInfo(terms).1
                 let reason=match.isEmpty ? d.business.prefix(4).map(\.id).joined(separator:"，"):match
                 var name="",symbol="folder"
                 var rank=1
@@ -155,7 +164,7 @@ struct BoardData {
                     else{name=p.isEmpty ? (kind ?? "其他资料"):p;symbol="folder"}
                 } else if brand != nil && !term.isEmpty && !normalized(d.title).contains(term) {
                     name="其他提及";symbol="text.quote";rank=3
-                } else if !q.terms.isEmpty && match=="正文片段" {
+                } else if !terms.isEmpty && match=="正文片段" {
                     name="正文提及";symbol="text.quote";rank=2
                 } else if let b,normalized(b) != term && q.filters["品牌"]==nil {
                     name=b;symbol="tag"
@@ -253,13 +262,13 @@ struct BoardLayout {
     var top:CGFloat
     var columns:Int
     init(_ data:BoardData,_ o:BoardOptions,_ width:CGFloat){
-        w=max(686,min(1550,width))
+        w=max(686,width)
         columns=min(data.branches.count,w<846 ? 2:3)
         row=42
         gap=w<930 ? 20:28
         top=data.labels.isEmpty && data.focus==nil ? 78:106
         guard columns>0 else{return}
-        let cw=min(406,(w-gap*CGFloat(columns-1)-42)/CGFloat(columns))
+        let cw=(w-gap*CGFloat(columns-1)-42)/CGFloat(columns)
         var bottoms=[CGFloat](repeating:0,count:columns)
         var parents=[String:Int]()
         var last=[Int:String]()
@@ -279,5 +288,34 @@ struct BoardLayout {
             bottoms[col]=rect.maxY;parents[b.name]=col
             h=max(h,rect.maxY+18)
         }
+    }
+}
+
+// Work in unscaled canvas coordinates. Keep every group's layout and links,
+// but create only rows near the viewport, including inside very tall cards.
+struct BoardWindow: Equatable {
+    var area: CGRect
+
+    init(_ viewport: CGRect, size: CGSize, width: CGFloat, zoom: CGFloat) {
+        guard zoom > 0, zoom.isFinite, size.width > 0, size.height > 0 else {
+            area = .zero
+            return
+        }
+        let bounds = viewport.isEmpty ? CGRect(origin: .zero, size: size) : viewport
+        let left = max(0, (size.width - width * zoom) / 2)
+        let frame = CGRect(x: (bounds.minX - left) / zoom, y: bounds.minY / zoom,
+                           width: bounds.width / zoom, height: bounds.height / zoom)
+        let step: CGFloat = 126
+        let top = floor(frame.minY / step) * step - step
+        let bottom = ceil(frame.maxY / step) * step + step
+        area = CGRect(x: frame.minX - 60, y: top, width: frame.width + 120, height: bottom - top)
+    }
+
+    func rows(_ node: PositionedBranch, height: CGFloat, count: Int) -> Range<Int> {
+        guard height > 0, count > 0, area.minY.isFinite, area.maxY.isFinite else { return 0..<0 }
+        let origin = node.frame.minY + BoardLayout.headerHeight
+        let first = min(count, max(0, Int(floor((area.minY - origin) / height))))
+        let end = min(count, max(first, Int(ceil((area.maxY - origin) / height))))
+        return first..<end
     }
 }

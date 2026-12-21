@@ -72,6 +72,7 @@ func fingerprint(_ u:URL)->String?{
 }
 struct Batch {
     var docs=[Clip]()
+    var shortcuts=[Clip]()
     var refreshed=0
     var newIDs=Set<String>()
     var changedIDs=Set<String>()
@@ -87,6 +88,11 @@ func stillCurrent(_ e:Entry)->Bool{
 func indexDocs(_ entries:[Entry],_ db:Ledger,_ aliases:[String:String],rebuild:Bool=false,previous:[String:Clip]=[:],progress:((Int,Int)->Void)?=nil)throws->Batch {
     var batch=Batch()
     let started=try db.get("started",Bool.self) ?? false
+    // Keep the shortcut itself in this scan's browsing snapshot. Never read or index its target.
+    batch.shortcuts=entries.compactMap{e in
+        guard e.isShortcut,e.path.hasPrefix(roots[0]+"/") else{return nil}
+        return Clip(e:e,raw:Extracted(stamp:"",text:"",prior:e.path),key:e.searchKey)
+    }
     let rows=entries.filter{$0.canGraph}
     let sizes=Dictionary(grouping:rows,by:{$0.bytes ?? -1})
     var ids=Set<String>()
@@ -140,6 +146,7 @@ struct RuleSet:Codable,Equatable{
     var savedBranch:String?
     var savedSub:String?
     var savedScope:String?
+    var reachLimit:Int?  // nil keeps the full association range for legacy favorites.
     var pathOrder:[String]?
     var intent:Bool?
     mutating func toggle(_ a:String,_ v:String){
