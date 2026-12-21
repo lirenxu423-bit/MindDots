@@ -6,6 +6,16 @@ Choose individual folders for read-only indexing. MindDots may save filenames, p
 
 选择具体文件夹后，应用会在本机建立只读索引，可能保存文件名、路径、提取的正文、索引及学习记录。外部来源不参与自动云端短摘。应用管理的资料库里可能有原件，清理应用数据前请先备份。
 
+### File operations · 文件操作
+
+External originals are protected by default. Under Settings → Sources, you can allow moving originals to macOS Trash separately for each source. This requires confirmation for each operation. Moving a synced file to Trash may affect other devices. Excluding an external file leaves the original in place. Trashing a Finder alias removes the alias alone.
+
+MindDots 默认保护外部原件。进入「设置 → 资料来源」，可为每个来源分别勾选「允许删除原件」。每次移到系统废纸篓前仍需确认，删除同步盘文件可能影响其他设备。「从收录范围排除」保留原件，删除快捷方式只移除替身本身。
+
+Use ⌘Z to undo the latest batch edit in the current session. Restoration requires the original directory and a free destination path. After quitting MindDots, use Finder to recover trashed files.
+
+在当前会话按 ⌘Z 可撤销最近一次批量编辑。恢复文件时原目录须仍存在，且原路径没有被占用。退出应用后可在访达的废纸篓中恢复文件。
+
 MindDots keeps the original identifiers so upgrades reuse existing data and settings.
 
 改名后保留原有标识，继续使用已有资料和设置。
