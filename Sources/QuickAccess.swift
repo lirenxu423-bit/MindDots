@@ -98,6 +98,7 @@ extension Entry {
 @MainActor final class FilePreview:NSObject,NSWindowDelegate {
     var panel:NSPanel?
     var quick:QLPreviewView?
+    var html:HTMLPreview?
     var current:URL?
     var afterClose:(()->Void)?
     func show(_ url:URL,parent:NSWindow,book:PageIndex?,open:@escaping ()->Void){
@@ -113,7 +114,16 @@ extension Entry {
         }
         current=url
         panel?.title=url.lastPathComponent
-        if ["ppt","pptx"].contains(url.pathExtension.lowercased()){
+        html?.stop()
+        html=nil
+        if ["html","htm"].contains(url.pathExtension.lowercased()),let panel {
+            quick?.close()
+            quick=nil
+            let view=HTMLPreview(file:url,frame:panel.contentView?.bounds ?? .zero,open:open)
+            html=view
+            panel.contentView=view
+            panel.makeFirstResponder(view.web)
+        } else if ["ppt","pptx"].contains(url.pathExtension.lowercased()){
             quick?.close()
             quick=nil
             panel?.contentView=NSHostingView(rootView:PresentationPreview(original:url,book:book,open:open))
@@ -131,6 +141,7 @@ extension Entry {
     }
     func close(){panel?.close()}
     func windowWillClose(_ notification:Notification){
+        html?.stop();html=nil
         current=nil;quick?.close();quick=nil
         panel?.contentView=nil
         panel=nil
@@ -176,6 +187,10 @@ extension Controller {
         }
     }
     func handleKey(_ event:NSEvent)->Bool{
+        if let html=previewer.html,event.window===previewer.panel {
+            if event.keyCode==49 {return false} // Native page scrolling and slide navigation.
+            if html.shortcut(event) {return true}
+        }
         let mods=event.modifierFlags.intersection([.command,.option,.control,.shift])
         if mods.contains(.command) {
             guard event.window===window,window.attachedSheet==nil,NSApp.modalWindow==nil,!popover.isShown,
