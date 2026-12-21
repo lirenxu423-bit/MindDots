@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import QuickLookUI
 import UniformTypeIdentifiers
 
@@ -88,8 +89,12 @@ extension Controller {
                         guard m.catalog.lookup[relocated]==nil && m.catalog.lookup[newFolder]==nil else{return}
                         m.complete=nil
                         check("deletion preserves navigation",m.sub==dir && m.groups.isEmpty)
-                        print("LIVE TESTS COMPLETE");fflush(stdout)
-                        NSApp.terminate(nil)
+                        Task { @MainActor in
+                            do { try await self.checkHTML(fixture,check:check) }
+                            catch { print("FAIL HTML preview",error);fflush(stdout);exit(32) }
+                            print("LIVE TESTS COMPLETE");fflush(stdout)
+                            NSApp.terminate(nil)
+                        }
                     }
                     try! manager.removeItem(at:b)
                     try! manager.removeItem(at:fresh)
@@ -103,5 +108,50 @@ extension Controller {
             try! manager.createDirectory(at:a.deletingLastPathComponent(),withIntermediateDirectories:true)
             try! "MindDots · 本机预览验证".write(to:a,atomically:true,encoding:.utf8)
         }
+    }
+    @MainActor
+    private func checkHTML(_ folder: URL, check: (String,Bool)->Void) async throws {
+        let file=folder.appendingPathComponent("deck.HTML")
+        let css=folder.appendingPathComponent("theme.css")
+        try "body{margin:0}main{width:1600px;height:3600px}".write(to:css,atomically:true,encoding:.utf8)
+        try """
+        <!doctype html><meta charset="utf-8"><link rel="stylesheet" href="theme.css">
+        <main><button onclick="document.title='next'">Next</button></main>
+        <script>document.title='ready'</script>
+        """.write(to:file,atomically:true,encoding:.utf8)
+        let doc=PreviewDocument(file:file)
+        let link=folder.appendingPathComponent("alias.css")
+        try manager.createSymbolicLink(at:link,withDestinationURL:css)
+        let base=PreviewDocument.entry
+        check("HTML local asset boundaries",doc.resource(base.deletingLastPathComponent().appendingPathComponent("alias.css"))==nil &&
+              doc.resource(URL(string:"https://example.org/style.css")!)==nil &&
+              doc.resource(URL(string:"minddots-preview://local/%2E%2E%2Fother.css")!)==nil &&
+              doc.resource(URL(string:"minddots-preview://local/hidden.txt")!)==nil)
+        previewer.show(file,parent:window,book:nil,open:{})
+        defer {previewer.close()}
+        guard let html=previewer.html,let panel=previewer.panel else{throw AtlasError("missing HTML preview")}
+        for _ in 0..<100 {
+            if html.web.title=="ready", !html.web.isLoading, html.web.pageZoom<1 {break}
+            try await Task.sleep(nanoseconds:40_000_000)
+        }
+        let fitted=html.web.pageZoom
+        check("HTML fits fixed width with relative stylesheet",html.web.title=="ready" && abs(fitted*1600-html.web.bounds.width)<2)
+        let blocked:Bool=await withCheckedContinuation { continuation in
+            html.web.callAsyncJavaScript("try { await fetch('data:text/plain,probe'); return false } catch { return true }",arguments:[:],in:nil,in:.page) { result in
+                continuation.resume(returning:(try? result.get()) as? Bool==true)
+            }
+        }
+        check("HTML preview enforces connect-src policy",blocked)
+        let scrolled=try await html.web.evaluateJavaScript("window.scrollTo(0,500);document.querySelector('button').click();window.scrollY>100 && document.title==='next'")
+        check("HTML scroll and slide controls",scrolled as? Bool==true)
+        func sendKey(_ char:String,_ code:UInt16)->Bool{
+            let key=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,windowNumber:panel.windowNumber,context:nil,characters:char,charactersIgnoringModifiers:char,isARepeat:false,keyCode:code)!
+            return handleKey(key)
+        }
+        check("HTML zoom in",sendKey("=",24) && html.web.magnification>1)
+        check("HTML zoom out",sendKey("-",27) && sendKey("-",27) && html.web.magnification<1)
+        check("HTML reset",sendKey("0",29) && html.web.magnification==1)
+        previewer.close()
+        check("HTML preview released on close",previewer.html==nil && previewer.panel==nil)
     }
 }
