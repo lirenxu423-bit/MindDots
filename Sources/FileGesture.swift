@@ -106,6 +106,7 @@ final class FileTarget:NSView,NSDraggingSource {
         menu.addItem(.separator())
         add(model.shelf.contains(file.path) ? "取消收藏":"加入收藏",#selector(star))
         add(model.shelf.pinned(file.path) ? "取消置顶":"置顶到收藏",#selector(pin))
+        if file.type != "dir" {add(model.sidebarAction(file),#selector(sidebarFile))}
         if file.previewable {add("拷贝文件   ⌘C",#selector(copyFile))}
         add("复制路径   ⌥⌘C",#selector(path))
         if let d=model.insights.byPath[file.path] {
@@ -164,6 +165,7 @@ final class FileTarget:NSView,NSDraggingSource {
     @objc func scanPages(){if let file,let d=model?.insights.byPath[file.path]{model?.searchEngine?.scanImages(d)}}
     @objc func reveal(){if let file {model?.act(file,reveal:true)}}
     @objc func star(){if let file {model?.mark(file)}}
+    @objc func sidebarFile(){if let file {model?.toggleSidebarFile(file)}}
     @objc func pin(){if let file {model?.mark(file,pin:true)}}
     @objc func copyFile(){if let file {model?.copyFile(file)}}
     @objc func path(){

@@ -14,13 +14,6 @@ struct FavoriteTopic:Identifiable,Codable,Equatable {
 }
 
 extension Model {
-    var showingFavoriteLinks:Bool {
-        branch==NavKey.favorites && sub==branch && !searchActive &&
-            favorites.contains(where: \.isDestination)
-    }
-    var onlyFavoriteLinks:Bool {
-        showingFavoriteLinks && groups.isEmpty
-    }
     var favoriteFolder:Entry? {
         guard let path=activeFolder else{return nil}
         return catalog.folders[path]
@@ -88,31 +81,14 @@ struct FavoriteActions:View {
     }
 }
 
-struct FavoriteDestinations:View {
-    @VState private var contentHeight:CGFloat=56
+struct FavoriteReturn:View {
     @ObservedObject var model:Model
     var body:some View {
-        if model.showingFavoriteLinks {
-            let links=model.favorites.filter(\.isDestination)
-            if !links.isEmpty {
-                ScrollView {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:200),spacing:10)],spacing:8){
-                        ForEach(links){row in
-                            Button{model.openFavorite(row)}label:{
-                                HStack{
-                                    FavoriteIcon(row:row)
-                                    Text(row.title).lineLimit(1).truncationMode(.middle)
-                                    Spacer()
-                                    if row.pinned {Image(systemName:"pin.fill").foregroundStyle(.secondary)}
-                                }.padding(9).background(Color.accentColor.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(row.subtitle).contextMenu{FavoriteMenu(model:model,row:row)}
-                        }
-                    }.padding(.horizontal,16).padding(.vertical,8)
-                    .onGeometryChange(for:CGFloat.self){$0.size.height} action:{contentHeight=$0}
-                }.frame(height:min(model.onlyFavoriteLinks ? 360:140,contentHeight))
-                Divider()
-            }
+        if model.favoriteRoot && model.favoriteView.grouped {
+            HStack {
+                Button("‹ 我的收藏"){model.resetFavorites()}.buttonStyle(.link)
+                Spacer()
+            }.padding(.horizontal,16).padding(.vertical,6)
         }
     }
 }

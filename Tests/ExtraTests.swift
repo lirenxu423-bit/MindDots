@@ -135,7 +135,7 @@ extension Controller {
             let folder=m.catalog.folders[roots[0]]!
             m.mark(folder)
             m.chooseMenu(NavKey.favorites)
-            check(m.onlyFavoriteLinks && m.groups.isEmpty,"folder link remains separate from batch files")
+            check(m.inFavoriteLibrary && m.favoriteResults.contains(where: \.folder) && selectionScope(visible:false).isEmpty && m.groups.isEmpty,"folder link remains separate from batch files")
             m.openSaved?(folder)
             check(m.sub==folder.path && m.favoriteFolder?.path==folder.path,"open favorite folder at the original directory")
             m.mark(folder)
@@ -157,6 +157,93 @@ extension Controller {
             let merged=m.favorites
             check(merged.count==5 && merged.filter{$0.id==query.favoriteID}.first?.title=="自定义名称","unified favorites merge legacy pins and duplicate rules, keep scope")
             check(merged.first?.tagKey==brand && merged[1].folder,"brand and directory have distinct actions")
+            check(m.sidebarFavorites.count==4 && m.sidebarFavorites.allSatisfy{$0.file==nil},"legacy individual files stay off the sidebar")
+            check(m.recentFavoriteFiles.compactMap(\.file).map(\.path)==[keep.e.path],"star popover only lists available files")
+            let originalShelf=m.shelf
+            var bulk=m.shelf
+            for i in 1...100 {
+                let path="missing-\(i)"
+                bulk.star(Entry(identity:path,path:path,type:"file",id:i,name:path,parent:"",searchKey:"",modified:nil,bytes:nil))
+            }
+            m.shelf=bulk
+            check(m.sidebarFavorites.count==4 && m.recentFavoriteFiles.count==1 && m.favorites.count==105,"offline files stay manageable without filling sidebar or quick access")
+            m.shelf=originalShelf
+            m.mark(keep.e,pin:true)
+            check(m.shelf.pinned(keep.e.path) && m.sidebarFavorites.count==4,"pinning in favorites does not pin to sidebar")
+            m.toggleSidebarFile(keep.e)
+            m.shelf=try JSONDecoder().decode(Shelf.self,from:JSONEncoder().encode(m.shelf))
+            check(m.sidebarFavorites.first?.file?.path==keep.e.path && m.favorites.count==5,"explicit sidebar pin survives restart without duplication")
+            m.toggleSidebarFile(keep.e)
+            check(m.shelf.pinned(keep.e.path) && m.sidebarFavorites.count==4 && m.favorites.count==5,"removing sidebar shortcut keeps star and pin")
+            m.shelf=originalShelf
+            m.shelf.star(dup.e)
+            m.shelf.stars[m.shelf.stars.count-1].seen=Date(timeIntervalSinceNow:60)
+            m.chooseMenu(NavKey.favorites)
+            check(m.inFavoriteLibrary && m.favoriteResults.count==6 && m.favoriteResults.first?.file?.path==dup.e.path,"open all favorites newest first")
+            m.favoriteView.category = .files
+            check(selectionScope(visible:false).map(\.path)==[dup.e.path,keep.e.path],"files tab preserves visible selection order")
+            m.highlight=keep.e.path
+            check(singleSelection()?.path==keep.e.path,"single file keyboard actions in favorites")
+            let copyBoard=NSPasteboard.withUniqueName()
+            fileCopyBoard=copyBoard
+            func copyKey(_ flags:NSEvent.ModifierFlags = .command)->NSEvent{
+                NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window.windowNumber,context:nil,characters:"c",charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+            }
+            func pastedFiles()->[String]{
+                let files=copyBoard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL]
+                return files?.map(\.path) ?? []
+            }
+            window.makeFirstResponder(nil)
+            m.hoveredFile=dup.e.path
+            check(handleKey(copyKey()) && pastedFiles()==[a.path] && copyBoard.string(forType:.string)==nil,"favorite command C copies selected attachment over hover")
+            check(handleKey(copyKey([.command,.option])) && pastedFiles().isEmpty && copyBoard.string(forType:.string)==a.path,"option command C remains plain path")
+            let editor=NSTextView(frame:.zero)
+            window.contentView?.addSubview(editor)
+            let revision=copyBoard.changeCount
+            check(window.makeFirstResponder(editor) && !handleKey(copyKey()) && revision==copyBoard.changeCount,"text editing keeps native copy")
+            window.makeFirstResponder(nil)
+            editor.removeFromSuperview()
+            showRelations()
+            m.hoveredFile=nil
+            check(handleKey(copyKey()) && pastedFiles()==[a.path],"favorite selection copies in graph without hover")
+            let action = #selector(copySelectedFiles(_:))
+            check(NSStringFromSelector(action)=="copy:" && responds(to:action),"Edit menu has a file copy responder")
+            showColumns()
+            m.selectFiles(selectionScope(visible:false))
+            // The earlier cleanup test replaced b on disk. The old selection must fail intact.
+            let oldError=m.onError,oldCatalog=m.catalog,oldRevision=copyBoard.changeCount
+            var refused=false
+            m.onError={_ in refused=true;return true}
+            check(handleKey(copyKey()) && refused && oldRevision==copyBoard.changeCount,"stale selection never copies a replacement or a partial batch")
+            m.onError=oldError
+            m.catalog=Catalog(scanning:true)
+            m.selectFiles(selectionScope(visible:false))
+            check(handleKey(copyKey()) && pastedFiles().count==2 && Set(pastedFiles())==[a.path,b.path],"multi-selection copies each original once after refresh")
+            m.catalog=oldCatalog
+            fileCopyBoard = .general
+            copyBoard.releaseGlobally()
+            m.favoriteView.query="(1).txt"
+            check(!m.batch.active && singleSelection()==nil && selectionScope(visible:false).map(\.path)==[dup.e.path],"search drops hidden selections")
+            showRelations()
+            check(m.inFavoriteLibrary && selectionScope(visible:true).map(\.path)==[dup.e.path],"graph mode respects favorite search")
+            m.favoriteView.query=""
+            m.favoriteView.category = .folders
+            check(m.favoriteResults.map(\.id)==[merged[1].id] && selectionScope(visible:false).isEmpty,"folder tab never selects files")
+            m.favoriteView.category = .topics
+            check(m.favoriteResults.count==3 && selectionScope(visible:false).isEmpty,"topics include brand and saved rules")
+            m.favoriteView.query="自定义"
+            check(m.favoriteResults.map(\.id)==[query.favoriteID],"search by custom filter title")
+            m.chooseMenu(NavKey.favorites)
+            check(m.favoriteResults.count==6 && m.favoriteView==FavoriteViewState(),"reopen favorites clears category and keyword")
+            m.favoriteView.grouped=true
+            check(!m.inFavoriteLibrary && Set(r.boardData.list.map(\.e.path))==[keep.e.path,dup.e.path],"grouped favorites preserve graph navigation")
+            m.resetFavorites()
+            showColumns()
+            let hiddenIndex=m.favorites.firstIndex{$0.file?.path==keep.e.path}
+            let shortcuts=m.sidebarFavorites
+            m.shiftFavorite(shortcuts[1],by:1)
+            check(m.sidebarFavorites[2].id==shortcuts[1].id && m.favorites.firstIndex{$0.file?.path==keep.e.path}==hiddenIndex,"sidebar drag skips hidden files without changing their positions")
+            m.shelf=originalShelf
             let named=merged.first{$0.id==query.favoriteID}!
             m.pinFavorite(named)
             check(m.favorites.first?.pinned==true && m.favorites.first?.id==named.id,"pin a named filter above the entire list")

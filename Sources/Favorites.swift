@@ -32,15 +32,32 @@ struct Favorite:Identifiable {
         return nil
     }
     var folder:Bool {
-        if case .item(_,let e)=target {return e?.type=="dir"}
+        if case .item(let saved,let e)=target {return e.map{$0.type=="dir"} ?? (saved.isFolder==true)}
+        if case .focus(let key)=target {return !key.hasPrefix("@")}
         return false
     }
     var isDestination:Bool {
-        if case .item=target {return folder}
-        return true
+        category != .files
+    }
+    var category:FavoriteCategory {
+        if folder {return .folders}
+        switch target {
+        case .item:return .files
+        case .focus(let key) where key.hasPrefix("@文件:"):return .files
+        default:return .topics
+        }
+    }
+    var inSidebar:Bool {
+        if case .item(let saved,_)=target {return folder || saved.inSidebar==true}
+        return isDestination
+    }
+    var file:Entry? {
+        if !folder,case .item(_,let entry)=target {return entry}
+        return nil
     }
     var unavailable:Bool {
         if case .item(_,nil)=target {return true}
+        if case .focus(let key)=target,key.hasPrefix("@文件:"){return true}
         return false
     }
     static func item(_ saved:SavedItem,_ e:Entry?)->Favorite {
@@ -55,11 +72,38 @@ struct Favorite:Identifiable {
 }
 
 extension Model {
-    var favorites:[Favorite] {
+    var sidebarFavorites:[Favorite] {collectFavorites(sidebarOnly:true)}
+    var recentFavoriteFiles:[Favorite] {
+        var rows=[Favorite](),seen=Set<String>()
+        for item in shelf.stars.sorted(by:{$0.seen>$1.seen}) {
+            guard let entry=catalog.lookup[item.path],entry.type != "dir",
+                  seen.insert(entry.selectionID).inserted else{continue}
+            rows.append(.item(item,entry))
+            if rows.count==10 {break}
+        }
+        return rows
+    }
+    func favoriteDate(_ row:Favorite)->Date {
+        if case .item(let saved,_)=row.target {return saved.seen}
+        return shelf.linkDates?[row.id] ?? .distantPast
+    }
+    func toggleSidebarFile(_ file:Entry){
+        guard let e=catalog.resolve(file.path,file.identity),e.type != "dir",
+              file.identity.isEmpty || file.identity==e.identity else{report("找不到这份文件，请刷新后再试。");return}
+        var next=shelf
+        if !next.contains(e.path) {next.star(e)}
+        guard let i=next.stars.firstIndex(where:{$0.path==e.path}) else{return}
+        let show=next.stars[i].inSidebar != true
+        next.stars[i].inSidebar=show
+        shelf=next
+        notifyUser(show ? "已收藏并固定到侧栏":"已从侧栏移除，仍在我的收藏中")
+    }
+    var favorites:[Favorite] {collectFavorites(sidebarOnly:false)}
+    private func collectFavorites(sidebarOnly:Bool)->[Favorite] {
         let notes=searchEngine?.notes ?? Notes()
         var rows=[Favorite](),seen=Set<String>()
         func add(_ row:Favorite){
-            guard seen.insert(row.id).inserted else{return}
+            guard (!sidebarOnly || row.inSidebar),seen.insert(row.id).inserted else{return}
             var value=row
             if value.isDestination && !value.folder {value.pinned=shelf.pinnedLinks?.contains(row.id)==true}
             rows.append(value)
@@ -92,7 +136,10 @@ extension Model {
             if let key=pin.focusKey,focus.contains(key){continue}
             addRule(pin.rule,pin.axis==nil ? nil:pin.name)
         }
-        for item in shelf.stars {add(.item(item,catalog.lookup[item.path]))}
+        for item in shelf.stars {
+            if sidebarOnly && item.inSidebar != true && item.isFolder==false {continue}
+            add(.item(item,catalog.lookup[item.path]))
+        }
         let order=Dictionary((shelf.favoriteOrder ?? []).enumerated().map{($1,$0)},uniquingKeysWith:min)
         return rows.sorted{a,b in
             if a.pinned != b.pinned {return a.pinned}
@@ -114,7 +161,7 @@ extension Model {
     func removeFavorite(_ row:Favorite){
         var next=shelf
         switch row.target {
-        case .focus(let key):setPinned(key,false)
+        case .focus(let key):setPinned(key,false);next=shelf
         case .item(let item,_):next.remove(item.path)
         case .rule:
             if let r=searchEngine {
@@ -156,11 +203,12 @@ extension Model {
         items.move(fromOffsets:offsets,toOffset:destination)
         // Pinned items always precede normal items, even after a cross-section drag.
         let ids=Set(items.map(\.id))
-        shelf.favoriteOrder=items.map(\.id)+favorites.map(\.id).filter{!ids.contains($0)}
+        var moved=items.makeIterator()
+        shelf.favoriteOrder=favorites.map{ids.contains($0.id) ? (moved.next()?.id ?? $0.id):$0.id}
     }
 
-    func shiftFavorite(_ row:Favorite,by step:Int){
-        let rows=favorites
+    func shiftFavorite(_ row:Favorite,by step:Int,library:Bool=false){
+        let rows=library ? favoriteResults:sidebarFavorites
         guard let i=rows.firstIndex(where:{$0.id==row.id}),rows.indices.contains(i+step),
               rows[i+step].pinned==row.pinned else{return}
         moveFavorites(IndexSet(integer:i),to:i+step+(step>0 ? 1:0),in:rows)
@@ -185,9 +233,14 @@ struct FavoriteMenu:View {
     let row:Favorite
     var body:some View {
         Button(row.pinned ? "取消置顶":"置顶"){model.pinFavorite(row)}
-        let group=model.favorites.filter{$0.pinned==row.pinned}
-        Button("上移"){model.shiftFavorite(row,by:-1)}.disabled(group.first?.id==row.id)
-        Button("下移"){model.shiftFavorite(row,by:1)}.disabled(group.last?.id==row.id)
+        if let file=row.file {
+            Button(row.inSidebar ? "从侧栏移除":"固定到侧栏"){model.toggleSidebarFile(file)}
+        }
+        if row.inSidebar {
+            let group=model.sidebarFavorites.filter{$0.pinned==row.pinned}
+            Button("上移"){model.shiftFavorite(row,by:-1)}.disabled(group.first?.id==row.id)
+            Button("下移"){model.shiftFavorite(row,by:1)}.disabled(group.last?.id==row.id)
+        }
         Divider()
         Button("取消收藏"){model.removeFavorite(row)}
         if case .item(_,let e?)=row.target {

@@ -198,6 +198,7 @@ struct FileUndo {
         return true
     }
     func selectionScope(visible:Bool)->[Entry]{
+        if model.inFavoriteLibrary {return model.favoriteResults.compactMap(\.file)}
         let r=relation
         if !browsing {
             if r.rule.asking && !r.shortlist.isEmpty && !model.taskRowsExpanded {return []}
@@ -211,6 +212,7 @@ struct FileUndo {
         })
     }
     func singleSelection()->Entry?{
+        if model.inFavoriteLibrary {return model.favoriteSelection(model.highlight)}
         if !browsing {return model.highlight.flatMap{model.catalog.lookup[$0]}}
         let r=relation
         guard !(r.rule.asking && r.recommend) else{return nil}
@@ -241,12 +243,7 @@ struct FileUndo {
             }
             return true
         }
-        if m.batch.active {
-            if event.keyCode==8 && (mods == .command || mods == [.command,.option]) {
-                m.copyFiles(m.batch.files,paths:mods.contains(.option));return true
-            }
-            if [15,31].contains(event.keyCode) {return true}
-        }
+        if m.batch.active && [15,31].contains(event.keyCode) {return true}
         return false
     }
 }

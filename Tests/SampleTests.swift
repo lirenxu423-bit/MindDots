@@ -39,6 +39,12 @@ extension Controller {
             showRelations()
             r.graphMode = true
             r.board.display(0)
+            let previous=m.shelf
+            for d in r.docs {m.shelf.star(d.e)}
+            guard m.recentFavoriteFiles.count==10,m.sidebarFavorites.count==2,
+                  m.favorites.count==14 else {print("FAIL sample favorites");exit(52)}
+            print("PASS twelve files keep two sidebar topics and ten quick files")
+            m.shelf=previous
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
             Task { @MainActor in

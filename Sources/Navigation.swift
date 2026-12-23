@@ -102,9 +102,10 @@ extension Model {
             r.commit(n)
         }
         if key.hasPrefix("@搭配:"){learning.pinRule(key,value)}
-        if value {focus.append(key);learning.refresh()}
+        if value {focus.append(key);shelf.dateLink("focus:"+key);learning.refresh()}
         else {
             focus.removeAll{$0==key}
+            shelf.linkDates?["focus:"+key]=nil
             learning.refresh()
             if branch==key && virtual && !discovery.contains(key){choose(roots[0])}
         }
@@ -417,6 +418,7 @@ struct Sidebar:View {
             let id=r.savedRule.favoriteID
             if rows.contains(where:{$0.id==id}) {return id}
         }
+        if model.branch==NavKey.favorites && !model.inFavoriteLibrary {return ""}
         if !model.virtual && !r.rule.query.isEmpty {return ""}
         if model.branch==model.allKey {
             if r.rule.scope=="已选资料" {return "scope:"+r.rule.scope}
@@ -432,7 +434,7 @@ struct Sidebar:View {
         return model.selectedSidebar
     }
     private func activate(_ key:String){
-        if let row=model.favorites.first(where:{$0.id==key}) {model.openFavorite(row)}
+        if let row=model.sidebarFavorites.first(where:{$0.id==key}) {model.openFavorite(row)}
         else if ["rule:","focus:","item:"].contains(where:key.hasPrefix){return}
         else if key.hasPrefix("scope:"){r.restoreFilter(RuleSet(scope:String(key.dropFirst(6))))}
         else {model.chooseMenu(key)}
@@ -441,6 +443,9 @@ struct Sidebar:View {
         let visible=Array(rows.prefix(showAll ? rows.count:8))
         HStack(spacing:0){
             line("我的收藏","star",top:true)
+                .simultaneousGesture(TapGesture().onEnded {
+                    if model.inFavoriteLibrary {model.resetFavorites()}
+                })
             focusMenu
         }.padding(.top,7).tag(NavKey.favorites)
          .libraryDrop(model,.star).help("点击查看全部收藏，拖入文件即可收藏")
@@ -451,19 +456,19 @@ struct Sidebar:View {
         }.onMove{model.moveFavorites($0,to:$1,in:visible)}
         if rows.count>8 {
             Button(showAll ? "收起":"查看全部 \(rows.count) 项 ›"){showAll.toggle()}.buttonStyle(.link).padding(.leading,indent+26)
-        } else if rows.isEmpty {
+        } else if rows.isEmpty && model.shelf.stars.isEmpty {
             Button("添加文件夹…"){model.pickFavoriteFolder()}.buttonStyle(.link).padding(.leading,indent+26)
         }
     }
     var body:some View {
         let list=model.discovery
-        let rows=model.favorites
+        let rows=model.sidebarFavorites
         let displayed=selection(rows)
         VStack(spacing:0){
             List(selection:Binding<String?>(get:{displayed},set:{key in
                 guard let key,key != displayed else{return}
                 DispatchQueue.main.async{
-                    guard selection(model.favorites)==displayed else{return}
+                    guard selection(model.sidebarFavorites)==displayed else{return}
                     activate(key)
                 }
             })) {

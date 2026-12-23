@@ -135,7 +135,9 @@ extension Controller {
             try await Task.sleep(nanoseconds:40_000_000)
         }
         let fitted=html.web.pageZoom
-        check("HTML fits fixed width with relative stylesheet",html.web.title=="ready" && abs(fitted*1600-html.web.bounds.width)<2)
+        // The CSS viewport excludes the space reserved for a non-overlay scrollbar.
+        let viewport=try await html.web.evaluateJavaScript("document.documentElement.clientWidth") as? NSNumber
+        check("HTML fits fixed width with relative stylesheet",html.web.title=="ready" && fitted<1 && abs((viewport?.doubleValue ?? 0)-1600)<2)
         let blocked:Bool=await withCheckedContinuation { continuation in
             html.web.callAsyncJavaScript("try { await fetch('data:text/plain,probe'); return false } catch { return true }",arguments:[:],in:nil,in:.page) { result in
                 continuation.resume(returning:(try? result.get()) as? Bool==true)

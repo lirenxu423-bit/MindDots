@@ -43,7 +43,9 @@ struct Sheet:View {
             Spacer()
             Button("保存"){
                 var n=r.notes;let rule=r.savedRule
-                n.saved[squash(value)]=rule;r.commit(n);r.pane=nil
+                n.saved[squash(value)]=rule;r.commit(n)
+                if r.notes.saved[squash(value)]==rule {model.shelf.dateLink(rule.favoriteID)}
+                r.pane=nil
             }.buttonStyle(.borderedProminent).disabled(exists || squash(value).isEmpty || r.notes.saved[squash(value)] != nil)
         }
     }

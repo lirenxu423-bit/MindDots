@@ -32,23 +32,26 @@ struct Browse:View {
                         HStack{Text(r.notice).font(.callout).lineLimit(3);Spacer();Button{r.notice=""}label:{Image(systemName:"xmark")}.buttonStyle(.plain)}
                             .padding(11).background(Color.accentColor.opacity(0.08))
                     }
-                    FavoriteDestinations(model:model)
-                    OCRStatus(r:r)
-                    if ((!r.rule.query.isEmpty && !r.rule.hasFilters) || !r.columnScope.isEmpty) && !r.rule.asking {SearchStatus(r:r,columns:false)}
-                    if r.rule.asking {QuestionBar(r:r)}
-                    if !r.rule.asking || !r.recommend {BatchToolbar(model:model)}
-                    if !model.batch.active && !r.graphMode && !model.onlyFavoriteLinks && !(r.rule.asking && r.recommend) {
-                        listHeader
-                    }
-                    if r.rule.asking && r.recommend {Recommendations(r:r,model:model)}
-                    else if model.onlyFavoriteLinks {Spacer()}
-                    else if r.graphMode {AtlasBoard(r:r,model:model,state:r.board)} else { HStack(spacing:0){
-                        results
-                        Divider()
-                        if let d=r.current{
-                            Inspector(r:r,model:model,d:d).id(d.id).frame(width:max(293,min(401,geo.size.width*0.295)))
+                    if model.inFavoriteLibrary {
+                        FavoriteLibrary(model:model,relation:r,graph:true)
+                    } else {
+                        FavoriteReturn(model:model)
+                        OCRStatus(r:r)
+                        if ((!r.rule.query.isEmpty && !r.rule.hasFilters) || !r.columnScope.isEmpty) && !r.rule.asking {SearchStatus(r:r,columns:false)}
+                        if r.rule.asking {QuestionBar(r:r)}
+                        if !r.rule.asking || !r.recommend {BatchToolbar(model:model)}
+                        if !model.batch.active && !r.graphMode && !(r.rule.asking && r.recommend) {
+                            listHeader
                         }
-                    }}
+                        if r.rule.asking && r.recommend {Recommendations(r:r,model:model)}
+                        else if r.graphMode {AtlasBoard(r:r,model:model,state:r.board)} else { HStack(spacing:0){
+                            results
+                            Divider()
+                            if let d=r.current{
+                                Inspector(r:r,model:model,d:d).id(d.id).frame(width:max(293,min(401,geo.size.width*0.295)))
+                            }
+                        }}
+                    }
                 }
         }.overlay(alignment:.bottom){
             if !model.actionHint.isEmpty {

@@ -18,7 +18,7 @@ struct Topics:View {
     @ViewBuilder private var contents:some View {
         let search=model.searchActive
         let entries=model.categoryEntries
-        let title=search ? "搜索范围" : model.itemTitle(model.branch)
+        let title=search ? "搜索范围" : model.branch==NavKey.favorites ? "收藏文件分类":model.itemTitle(model.branch)
         let total=search ? model.scopes.values.reduce(0,+) : model.virtual ? model.categoryCounts.values.reduce(0,+):model.catalog.counts[model.branch] ?? 0
         let current=model.branch
         let displayed=search ? model.scope : model.sub
@@ -82,9 +82,10 @@ struct Topics:View {
 }
 
 private typealias HoverState = SwiftUI.State<Bool>
-private struct DocumentRow:View {
+struct DocumentRow:View {
     let file:Entry
     @ObservedObject var model:Model
+    var compact=false
     @HoverState private var hover = false
     var icon:NSImage {
         if file.type=="dir" || file.type=="alias" {return workspace.icon(for:.folder)}
@@ -102,11 +103,11 @@ private struct DocumentRow:View {
                     Spacer(minLength:2)
                     EditionBadge(model:model,file:file)
                     SourceBadge(entry:file)
-                    if let size=file.bytes {
+                    if !compact,let size=file.bytes {
                         Text(ByteCountFormatter.string(fromByteCount:Int64(size),countStyle:.file))
                             .font(.caption).foregroundStyle(.secondary).frame(width:63,alignment:.trailing)
                     }
-                    if let modified=file.modified {
+                    if !compact,let modified=file.modified {
                         Text(file.time88).help(modified.formatted())
                             .font(.caption).foregroundStyle(.secondary).frame(width:87,alignment:.trailing)
                     }
@@ -170,114 +171,120 @@ struct Documents:View {
         if !model.searchActive && path==model.sub {return model.heading}
         return trimmed.split(separator:"/").map{display(String($0))}.joined(separator:"  ›  ")
     }
+    @ViewBuilder private var documentContents:some View {
+        if model.batch.active {
+            BatchToolbar(model:model)
+        } else {
+            HStack(spacing:8) {
+                Image(systemName:model.searchActive ? "magnifyingglass":"folder.fill")
+                    .font(.system(size:19)).foregroundStyle(Color.accentColor)
+                Text(model.heading).font(.title3.bold()).lineLimit(1).truncationMode(.middle)
+                Text("\(model.count) 项").foregroundStyle(.secondary).fixedSize()
+                Spacer(minLength:0)
+                if !model.virtual && !model.searchActive,let dir=model.catalog.folders[model.sub],LibraryDisk.allowed(dir.path) {
+                    Menu{FolderActions(model:model,dir:dir)}label:{Image(systemName:"folder.badge.plus")}
+                        .fixedSize().help("在当前目录新建文件夹或导入文件")
+                }
+                if let folder=model.activeFolder {
+                    Button{model.folder(folder)}label:{Image(systemName:"folder")}.help("在访达中打开")
+                }
+                if let r=model.searchEngine {
+                    if selection==nil || expandedQuery==model.query || r.shortlist.isEmpty {
+                        ResultTools(r:r,model:model,mode:.columns)
+                    } else {FilterButton(r:r,model:model,columns:true)}
+                }
+            }.padding(.horizontal,14).frame(height:50)
+            if let r=model.searchEngine {FilterStrip(r:r)}
+        }
+        Divider().padding(.horizontal,16)
+        FavoriteReturn(model:model)
+        if let r=model.searchEngine { OCRStatus(r:r) }
+        if model.searchActive,let r=model.searchEngine,!r.rule.hasFilters {
+            SearchStatus(r:r,columns:true)
+        }
+        if model.groups.isEmpty {
+            if model.busy {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
+            else {
+                ContentUnavailableView(model.searchActive ? "没有匹配的资料":model.virtual ? "暂无资料":"当前目录没有可显示的资料",systemImage:model.searchActive ? "magnifyingglass":"folder",
+                    description:Text(model.searchActive ? "试试其他文件名、品牌或格式" : model.emptyHint))
+            }
+        } else {
+            ScrollViewReader{proxy in ScrollView {
+                LazyVStack(alignment:.leading,spacing:0) {
+                    let task=selection
+                    let picks=model.searchEngine?.shortlist ?? []
+                    if let r=model.searchEngine,let task {
+                        if let hint=task.planHint {
+                            Label(hint,systemImage:"info.circle").font(.callout).foregroundStyle(.secondary).padding(.top,12)
+                        }
+                        if !picks.isEmpty {
+                            TaskSelection(r:r,model:model,picks:picks,total:task.notes.count,expanded:expandedQuery==model.query,columns:true){
+                                expandedQuery=expandedQuery==model.query ? nil:model.query
+                            }
+                        }
+                    }
+                    if picks.isEmpty || expandedQuery==model.query {
+                    ForEach(model.groups){group in
+                        let folded=model.collapsedGroups.contains(group.id)
+                        HStack(spacing:4) {
+                        SelectGroup(model:model,files:group.files)
+                        Button {model.toggleGroup(group.id)} label:{
+                            HStack(spacing:7){
+                                Image(systemName:folded ? "chevron.right":"chevron.down").font(.caption2).frame(width:10)
+                                Image(systemName:"folder.fill").foregroundStyle(Color.accentColor)
+                                Text(relativeTitle(group.id)).lineLimit(1).truncationMode(.middle)
+                                Text("\(group.files.count)").foregroundStyle(.tertiary)
+                                Spacer()
+
+                            }.font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal,9).frame(height:30)
+
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).help((folded ? "展开 ":"收起 ")+group.id)
+                        if let folder=model.catalog.folders[group.id] {
+                            let saved=model.shelf.contains(folder.path)
+                            Button{model.mark(folder)}label:{
+                                Image(systemName:saved ? "star.fill":"star").frame(width:22,height:24)
+                                    .foregroundStyle(saved ? Color.orange:Color.secondary)
+                            }.buttonStyle(.borderless).help(saved ? "取消收藏文件夹":"收藏文件夹")
+                        }
+                        Button{model.folder(group.id)}label:{Image(systemName:"arrow.up.right").frame(width:26,height:26)}
+                            .buttonStyle(.borderless).padding(.trailing,4).help("在访达中打开 "+group.id)
+                        }.background(Color(nsColor:.quaternarySystemFill),in:RoundedRectangle(cornerRadius:7)).padding(.top,10).padding(.bottom,2)
+                        .libraryDrop(model,!model.virtual && !model.searchActive && LibraryDisk.allowed(group.id) ? model.catalog.folders[group.id].map(LibraryDrop.folder):nil)
+                        .contextMenu{
+                            if let dir=model.catalog.folders[group.id] {FolderActions(model:model,dir:dir);SaveMenu(model:model,entry:dir)}
+                        }
+                        if !folded {ForEach(group.files,id: \.path) {file in
+                            VStack(alignment:.leading,spacing:1) {
+                                DocumentRow(file:file,model:model)
+                                if model.searchActive,let r=model.searchEngine,let d=model.insights.byPath[file.path] {
+                                    PageLine(d:d,r:r).padding(.leading,42)
+                                }
+                            }.id(file.path)
+                        }}
+                    }
+                    }
+                }.padding(.horizontal,16).padding(.bottom,16)
+                .frame(maxWidth:.infinity,minHeight:selectionHeight,alignment:.topLeading)
+                .background(Color.clear.contentShape(Rectangle()).onTapGesture{model.finishSelection()})
+            }.overlay{SelectionCanvas(model:model)}
+            .onScrollGeometryChange(for:CGFloat.self){$0.containerSize.height} action:{_,h in selectionHeight=h}
+            .id([model.branch,model.sub,model.query,model.scope])
+            .task(id:model.revealSerial){
+                guard let path=model.highlight else{return}
+                await Task.yield()
+                if !Task.isCancelled {proxy.scrollTo(path,anchor:.center)}
+            }}
+
+        }
+    }
     var body:some View {
         VStack(spacing:0) {
-            if model.batch.active {
-                BatchToolbar(model:model)
+            if model.inFavoriteLibrary,let r=model.searchEngine {
+                FavoriteLibrary(model:model,relation:r,graph:false)
             } else {
-                HStack(spacing:8) {
-                    Image(systemName:model.searchActive ? "magnifyingglass":"folder.fill")
-                        .font(.system(size:19)).foregroundStyle(Color.accentColor)
-                    Text(model.heading).font(.title3.bold()).lineLimit(1).truncationMode(.middle)
-                    Text("\(model.showingFavoriteLinks ? model.favorites.count : model.count) 项").foregroundStyle(.secondary).fixedSize()
-                    Spacer(minLength:0)
-                    if !model.virtual && !model.searchActive,let dir=model.catalog.folders[model.sub],LibraryDisk.allowed(dir.path) {
-                        Menu{FolderActions(model:model,dir:dir)}label:{Image(systemName:"folder.badge.plus")}
-                            .fixedSize().help("在当前目录新建文件夹或导入文件")
-                    }
-                    if let folder=model.activeFolder {
-                        Button{model.folder(folder)}label:{Image(systemName:"folder")}.help("在访达中打开")
-                    }
-                    if let r=model.searchEngine,!model.onlyFavoriteLinks {
-                        if selection==nil || expandedQuery==model.query || r.shortlist.isEmpty {
-                            ResultTools(r:r,model:model,mode:.columns)
-                        } else {FilterButton(r:r,model:model,columns:true)}
-                    }
-                }.padding(.horizontal,14).frame(height:50)
-                if let r=model.searchEngine {FilterStrip(r:r)}
-            }
-            Divider().padding(.horizontal,16)
-            FavoriteDestinations(model:model)
-            if let r=model.searchEngine { OCRStatus(r:r) }
-            if model.searchActive,let r=model.searchEngine,!r.rule.hasFilters {
-                SearchStatus(r:r,columns:true)
-            }
-            if model.onlyFavoriteLinks {Spacer()}
-            else if model.groups.isEmpty {
-                if model.busy {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
-                else {
-                    ContentUnavailableView(model.searchActive ? "没有匹配的资料":model.virtual ? "暂无资料":"当前目录没有可显示的资料",systemImage:model.searchActive ? "magnifyingglass":"folder",
-                        description:Text(model.searchActive ? "试试其他文件名、品牌或格式" : model.emptyHint))
-                }
-            } else {
-                ScrollViewReader{proxy in ScrollView {
-                    LazyVStack(alignment:.leading,spacing:0) {
-                        let task=selection
-                        let picks=model.searchEngine?.shortlist ?? []
-                        if let r=model.searchEngine,let task {
-                            if let hint=task.planHint {
-                                Label(hint,systemImage:"info.circle").font(.callout).foregroundStyle(.secondary).padding(.top,12)
-                            }
-                            if !picks.isEmpty {
-                                TaskSelection(r:r,model:model,picks:picks,total:task.notes.count,expanded:expandedQuery==model.query,columns:true){
-                                    expandedQuery=expandedQuery==model.query ? nil:model.query
-                                }
-                            }
-                        }
-                        if picks.isEmpty || expandedQuery==model.query {
-                        ForEach(model.groups){group in
-                            let folded=model.collapsedGroups.contains(group.id)
-                            HStack(spacing:4) {
-                            SelectGroup(model:model,files:group.files)
-                            Button {model.toggleGroup(group.id)} label:{
-                                HStack(spacing:7){
-                                    Image(systemName:folded ? "chevron.right":"chevron.down").font(.caption2).frame(width:10)
-                                    Image(systemName:"folder.fill").foregroundStyle(Color.accentColor)
-                                    Text(relativeTitle(group.id)).lineLimit(1).truncationMode(.middle)
-                                    Text("\(group.files.count)").foregroundStyle(.tertiary)
-                                    Spacer()
-
-                                }.font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
-                                    .padding(.horizontal,9).frame(height:30)
-
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain).help((folded ? "展开 ":"收起 ")+group.id)
-                            if let folder=model.catalog.folders[group.id] {
-                                let saved=model.shelf.contains(folder.path)
-                                Button{model.mark(folder)}label:{
-                                    Image(systemName:saved ? "star.fill":"star").frame(width:22,height:24)
-                                        .foregroundStyle(saved ? Color.orange:Color.secondary)
-                                }.buttonStyle(.borderless).help(saved ? "取消收藏文件夹":"收藏文件夹")
-                            }
-                            Button{model.folder(group.id)}label:{Image(systemName:"arrow.up.right").frame(width:26,height:26)}
-                                .buttonStyle(.borderless).padding(.trailing,4).help("在访达中打开 "+group.id)
-                            }.background(Color(nsColor:.quaternarySystemFill),in:RoundedRectangle(cornerRadius:7)).padding(.top,10).padding(.bottom,2)
-                            .libraryDrop(model,!model.virtual && !model.searchActive && LibraryDisk.allowed(group.id) ? model.catalog.folders[group.id].map(LibraryDrop.folder):nil)
-                            .contextMenu{
-                                if let dir=model.catalog.folders[group.id] {FolderActions(model:model,dir:dir);SaveMenu(model:model,entry:dir)}
-                            }
-                            if !folded {ForEach(group.files,id: \.path) {file in
-                                VStack(alignment:.leading,spacing:1) {
-                                    DocumentRow(file:file,model:model)
-                                    if model.searchActive,let r=model.searchEngine,let d=model.insights.byPath[file.path] {
-                                        PageLine(d:d,r:r).padding(.leading,42)
-                                    }
-                                }.id(file.path)
-                            }}
-                        }
-                        }
-                    }.padding(.horizontal,16).padding(.bottom,16)
-                    .frame(maxWidth:.infinity,minHeight:selectionHeight,alignment:.topLeading)
-                    .background(Color.clear.contentShape(Rectangle()).onTapGesture{model.finishSelection()})
-                }.overlay{SelectionCanvas(model:model)}
-                .onScrollGeometryChange(for:CGFloat.self){$0.containerSize.height} action:{_,h in selectionHeight=h}
-                .id([model.branch,model.sub,model.query,model.scope])
-                .task(id:model.revealSerial){
-                    guard let path=model.highlight else{return}
-                    await Task.yield()
-                    if !Task.isCancelled {proxy.scrollTo(path,anchor:.center)}
-                }}
-
+                documentContents
             }
         }
         .libraryDrop(model,model.groups.isEmpty && !model.virtual && !model.searchActive && LibraryDisk.allowed(model.sub) ? model.catalog.folders[model.sub].map(LibraryDrop.folder):nil)

@@ -7,11 +7,13 @@ struct FavoriteDrag: NSViewRepresentable {
     let row:Favorite
     let limit:Int
     let height:CGFloat
+    var library=false
     func makeNSView(context:Context)->FavoriteGrip {FavoriteGrip()}
     func updateNSView(_ view:FavoriteGrip,context:Context){
         view.model=model
         view.id=row.id
         view.visibleCount=limit
+        view.library=library
         view.rowHeight=height
         view.toolTip="拖动排序 · 置顶项始终排在前面"
     }
@@ -20,6 +22,7 @@ struct FavoriteDrag: NSViewRepresentable {
 final class FavoriteGrip:NSView {
     weak var model:Model?
     var id=""
+    var library=false
     var visibleCount=0
     var rowHeight:CGFloat=32
     private var start:CGFloat?
@@ -53,7 +56,7 @@ final class FavoriteGrip:NSView {
     override func mouseDragged(with event:NSEvent){
         guard let start,let host=window?.contentView,let model else{return}
         NSCursor.closedHand.set()
-        let rows=Array(model.favorites.prefix(visibleCount))
+        let rows=Array((library ? model.favoriteResults:model.sidebarFavorites).prefix(visibleCount))
         guard let index=rows.firstIndex(where:{$0.id==id}) else{return}
         let pinned=rows.prefix{$0.pinned}.count
         let target=index+Int(((start-event.locationInWindow.y)/max(1,rowHeight)).rounded())
@@ -72,8 +75,8 @@ final class FavoriteGrip:NSView {
     }
     override func mouseUp(with event:NSEvent){
         defer {start=nil;offset=0;marker?.removeFromSuperview();marker=nil;NSCursor.arrow.set()}
-        guard start != nil,let model,offset != 0,let row=model.favorites.first(where:{$0.id==id}) else{return}
-        model.shiftFavorite(row,by:offset)
+        guard start != nil,let model,offset != 0,let row=(library ? model.favoriteResults:model.sidebarFavorites).first(where:{$0.id==id}) else{return}
+        model.shiftFavorite(row,by:offset,library:library)
     }
     override func viewWillMove(toWindow newWindow:NSWindow?){
         if newWindow==nil {marker?.removeFromSuperview();marker=nil;start=nil}

@@ -68,7 +68,9 @@ struct SavedItem:Codable,Equatable,Identifiable {
     var identity:String
     var pinned=false
     var seen:Date=Date()
-    init(_ e:Entry){path=e.path;identity=e.identity}
+    var inSidebar:Bool?
+    var isFolder:Bool?
+    init(_ e:Entry){path=e.path;identity=e.identity;isFolder=e.type=="dir"}
 }
 struct Shelf:Codable,Equatable {
     var stars=[SavedItem]()
@@ -77,12 +79,19 @@ struct Shelf:Codable,Equatable {
     private var savedTopics:[FavoriteTopic]?
     var favoriteOrder:[String]?
     var pinnedLinks:Set<String>?
+    var linkDates:[String:Date]?
+    mutating func dateLink(_ id:String){
+        if linkDates==nil {linkDates=[:]}
+        linkDates?[id]=Date()
+    }
     var topics:[FavoriteTopic] {savedTopics ?? []}
     mutating func saveTopic(_ rule:RuleSet){
         guard !rule.query.isEmpty,rule.scope != "已选资料",!topics.contains(where:{$0.rule==rule}) else{return}
         savedTopics=[FavoriteTopic(rule:rule)]+topics
+        dateLink(rule.favoriteID)
     }
     mutating func removeRule(_ id:String){
+        linkDates?[id]=nil
         savedTopics=topics.filter{$0.rule.favoriteID != id}
     }
     static let key="LocalShelf4"
@@ -100,7 +109,7 @@ struct Shelf:Codable,Equatable {
         if contains(e.path){remove(e.path)} else {stars.append(SavedItem(e))}
     }
     mutating func pin(_ e:Entry){
-        var record=SavedItem(e);record.pinned = !pinned(e.path)
+        var record=stars.first{$0.path==e.path} ?? SavedItem(e);record.pinned.toggle()
         remove(e.path)
         if record.pinned {stars.insert(record,at:0)} else {stars.append(record)}
     }
@@ -115,7 +124,7 @@ struct Shelf:Codable,Equatable {
             return array.compactMap { old in
                 var item=old
                 if let e=catalog.resolve(old.path,old.identity) {
-                    item.path=e.path;item.identity=e.identity
+                    item.path=e.path;item.identity=e.identity;item.isFolder=e.type=="dir"
                 }
                 return seen.insert(item.path).inserted ? item:nil
             }
@@ -191,8 +200,10 @@ extension Model {
 }
 extension Model {
     func copyFile(_ file:Entry,to board:NSPasteboard = .general) {
-        guard file.previewable,let url=validURL(file) else{return}
+        guard file.previewable else{return}
+        guard let url=originalLocation(file) else{report("文件已移动、被替换或暂时无法读取，请刷新后重试。");return}
         board.clearContents()
-        if !board.writeObjects([url as NSURL]) {report("无法拷贝文件，请在访达中查看。")}
+        guard board.writeObjects([url as NSURL]) else{report("无法拷贝文件，请在访达中查看。");return}
+        if board === NSPasteboard.general {notifyUser("已拷贝文件 · "+file.name)}
     }
 }

@@ -183,6 +183,14 @@ struct Catalog {
             }
         }
     }
+    @Published var favoriteView=FavoriteViewState(){
+        didSet {
+            guard oldValue != favoriteView else{return}
+            if batch.active {finishSelection()}
+            hoveredFile=nil
+            highlight=nil
+        }
+    }
     var recordingPreview=false
     @Published var shelf:Shelf = testing ? Shelf():Shelf.read(.standard) {
         didSet {
@@ -322,6 +330,7 @@ struct Catalog {
     }
     func choose(_ path:String, subfolder:Bool=false){
         exitFilter()
+        if path==NavKey.favorites && !subfolder {resetFavorites()}
         highlight=nil
         let next=Location(branch:subfolder ? branch : path,sub:path)
         if next != location {stack.append(location);future.removeAll()}

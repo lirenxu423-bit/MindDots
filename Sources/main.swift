@@ -92,6 +92,7 @@ final class Controller:NSObject,NSApplicationDelegate,NSWindowDelegate,NSToolbar
     var window:NSWindow!
     let previewer=FilePreview()
     var keyMonitor:Any?
+    var fileCopyBoard:NSPasteboard = .general
     let popover=NSPopover()
     var shelfRecent=false
     let starButton=NSButton()
