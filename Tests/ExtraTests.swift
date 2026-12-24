@@ -21,6 +21,7 @@ extension Controller {
             userNotes.saved["小红书复盘"]=RuleSet(query:"custom")
             userNotes.removeDefaultExample()
             check(userNotes.saved["小红书复盘"]?.query=="custom","keep edited filter with same name")
+            try checkRecentUpdates(f,check)
             try checkLocalPages(f,check)
             let dir=f.appendingPathComponent(roots[0])
             let a=dir.appendingPathComponent("项目演示文件.txt"),b=dir.appendingPathComponent("项目演示文件 (1).txt")
@@ -288,5 +289,80 @@ extension Controller {
             check(true,"local topic engine")
             finishTests()
         }catch{print("FAIL",error);exit(16)}
+    }
+}
+
+extension Controller {
+    func checkRecentUpdates(_ folder:URL,_ check:(Bool,String)->Void)throws {
+        let calendar=Calendar.current
+        let start=calendar.startOfDay(for:Date())
+        let now=start.addingTimeInterval(3600)
+        let edge=calendar.date(byAdding:.day,value:-6,to:start)!
+        let old=edge.addingTimeInterval(-1)
+        func row(_ path:String,_ created:Date?,_ modified:Date?)->Entry {
+            Entry(identity:path,path:path,type:"file",id:0,name:(path as NSString).lastPathComponent,
+                  parent:(path as NSString).deletingLastPathComponent,searchKey:normalized(path),
+                  modified:modified,bytes:120,created:created)
+        }
+        let added=row(roots[1]+"/Demo/outputs/latest.pptx",now,now)
+        let changed=row("Documents/earlier.pdf",old,start)
+        let oldest=row("Documents/boundary.docx",edge,edge)
+        let events=RecentUpdate.collect([oldest,changed,added,changed,
+            row("Documents/old.pdf",old,old),row("Documents/unknown.pdf",nil,nil),
+            row("Documents/~$temp.pptx",now,now),row("Documents/build/report.pdf",now,now),
+            row(roots[1]+"/Demo/code.swift",now,now),row(roots[1]+"/Demo/README.md",now,now),
+            row(roots[1]+"/Demo/work/temp/hidden.pptx",now,now),
+            row(roots[1]+"/Demo/work/intermediate.pptx",now,now),
+            row("Documents/Codex/project/work/slide.pptx",now,now),
+            row("Documents/next.pdf",now.addingTimeInterval(1),nil)],now:now)
+        check(events.map(\.id)==[added.path,changed.path,oldest.path],"seven calendar days, newest first, no duplicates or noise")
+        let scratch=row(roots[1]+"/Demo/work/proxy.pptx",now,now)
+        let final=row(roots[1]+"/Demo/work/outputs/final.pptx",now,now)
+        check(RecentUpdate.collect([scratch,final],now:now).map(\.id)==[final.path],"hide project intermediates while preserving explicit output folders")
+        check(events.map(\.added)==[true,false,true],"same-day creation vs later edit")
+        check(!added.canGraph && events.first?.kind == .slides,"project presentation visible outside the graph index")
+        let tomorrow=calendar.date(byAdding:.day,value:1,to:now)!
+        check(RecentUpdate.collect([oldest,changed],now:tomorrow).map(\.id)==[changed.path],"midnight drops seventh day")
+        let demo=folder.appendingPathComponent(roots[1]+"/"+UUID().uuidString)
+        let output=demo.appendingPathComponent("outputs")
+        try manager.createDirectory(at:output,withIntermediateDirectories:true)
+        defer {try? manager.removeItem(at:demo)}
+        let file=output.appendingPathComponent("sample.pptx")
+        try Data("fixture".utf8).write(to:file)
+        let m=model,previous=m.catalog,place=m.location,stack=m.stack,future=m.future
+        let graph=browsing
+        defer {
+            m.finishSelection();m.updateFilter=UpdateFilter();m.catalog=previous
+            m.location=place;m.stack=stack;m.future=future;m.rebuild()
+            if graph {showRelations()}else{showColumns()}
+        }
+        m.catalog=Catalog(scanning:true)
+        m.chooseMenu(NavKey.updates)
+        guard let sample=m.updateRows().first(where:{$0.file.originalURL.path==file.path}) else{
+            check(false,"scanned project output");return
+        }
+        check(sample.added && m.catalog.todayUpdates>0,"filesystem creation date and sidebar count")
+        m.updateFilter.kind = .slides
+        m.updateFilter.status = .added
+        m.highlight=sample.id
+        showRelations()
+        check(m.inUpdates && singleSelection()?.path==sample.id && selectionScope(visible:true).contains{$0.path==sample.id},"graph uses filtered timeline for keyboard and selection")
+        let board=NSPasteboard.withUniqueName(),prior=fileCopyBoard
+        fileCopyBoard=board
+        defer {fileCopyBoard=prior;board.releaseGlobally()}
+        window.makeFirstResponder(nil)
+        let key=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:0,
+                                 windowNumber:window.windowNumber,context:nil,characters:"c",
+                                 charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+        check(handleKey(key),"timeline handles command C")
+        let pasted=board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL]
+        check(pasted?.map(\.path)==[file.path],"timeline copies selected file as attachment")
+        showColumns()
+        check(m.inUpdates && m.updateFilter.kind == .slides && singleSelection()?.path==sample.id,"switch views keeps file type and selection")
+        m.beginSelection()
+        m.updateFilter.status = .changed
+        check(!m.batch.active && singleSelection()==nil && !selectionScope(visible:false).contains{$0.path==sample.id},"filter change clears hidden selection")
+        m.chooseMenu(NavKey.recent)
+        check(!m.inUpdates && !m.virtualItems().contains{$0.path==sample.id},"recently used stays separate")
     }
 }

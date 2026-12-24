@@ -28,6 +28,7 @@ extension Controller {
             m.complete=nil
             print("event delay",Date().timeIntervalSince(start))
             check("add nested files in columns",m.catalog.lookup[original]?.parent==dir)
+            check("timeline refreshes on file event",m.catalog.updates.contains{$0.id==original})
             m.mark(parent);m.mark(file,pin:true);m.visit(file);m.visit(file)
             check("pin and deduplicate",m.shelf.stars.first?.path==original && m.shelf.stars[0].pinned && m.shelf.recent.count==1)
             let suite="test.mindmyfiles."+UUID().uuidString
