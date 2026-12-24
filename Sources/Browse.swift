@@ -32,7 +32,9 @@ struct Browse:View {
                         HStack{Text(r.notice).font(.callout).lineLimit(3);Spacer();Button{r.notice=""}label:{Image(systemName:"xmark")}.buttonStyle(.plain)}
                             .padding(11).background(Color.accentColor.opacity(0.08))
                     }
-                    if model.inFavoriteLibrary {
+                    if model.inUpdates {
+                        RecentUpdates(model:model)
+                    } else if model.inFavoriteLibrary {
                         FavoriteLibrary(model:model,relation:r,graph:true)
                     } else {
                         FavoriteReturn(model:model)

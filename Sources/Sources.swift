@@ -145,13 +145,13 @@ extension Index{
             var failed=false
             do{_ = try manager.contentsOfDirectory(atPath:base.path)}
             catch{status.issue=manager.fileExists(atPath:base.path) ? "需要授权":"目录不可用";details[kind]=status;continue}
-            let keys:Set<URLResourceKey>=[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.isAliasFileKey,.isPackageKey,.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey]
+            let keys:Set<URLResourceKey>=[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.isAliasFileKey,.isPackageKey,.creationDateKey,.contentModificationDateKey,.fileSizeKey,.ubiquitousItemDownloadingStatusKey]
             guard let walker=manager.enumerator(at:base,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles,.skipsPackageDescendants],errorHandler:{_,_ in failed=true;return true}) else{status.issue="需要授权";details[kind]=status;continue}
             status.verified=true
             var dirs=Set<String>()
             func add(_ source:URL,_ path:String,_ type:String,_ meta:URLResourceValues?,_ label:Origin,_ index:inout Index){
                 let dir=path==kind.rawValue ? "":(path as NSString).deletingLastPathComponent
-                index.entries.append(Entry(identity:diskIdentity(source),path:path,type:type,id:index.urls.count,name:path==kind.rawValue ? kind.rawValue:source.lastPathComponent,parent:dir,searchKey:normalized(label.rawValue+" "+path),modified:meta?.contentModificationDate,bytes:meta?.fileSize,externalURL:source,sourceBase:base,origin:label))
+                index.entries.append(Entry(identity:diskIdentity(source),path:path,type:type,id:index.urls.count,name:path==kind.rawValue ? kind.rawValue:source.lastPathComponent,parent:dir,searchKey:normalized(label.rawValue+" "+path),modified:meta?.contentModificationDate,bytes:meta?.fileSize,externalURL:source,sourceBase:base,origin:label,created:meta?.creationDate))
                 index.urls.append(source)
             }
             add(base,kind.rawValue,"dir",nil,kind,&self)

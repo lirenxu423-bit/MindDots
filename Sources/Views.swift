@@ -13,7 +13,8 @@ let symbols=[
 struct Topics:View {
     @ObservedObject var model:Model
     var body:some View {
-        if model.catalog.folders.isEmpty {Color.clear} else { contents }
+        if model.inUpdates {UpdateDays(model:model)}
+        else if model.catalog.folders.isEmpty {Color.clear} else { contents }
     }
     @ViewBuilder private var contents:some View {
         let search=model.searchActive
@@ -86,6 +87,7 @@ struct DocumentRow:View {
     let file:Entry
     @ObservedObject var model:Model
     var compact=false
+    var update:RecentUpdate?
     @HoverState private var hover = false
     var icon:NSImage {
         if file.type=="dir" || file.type=="alias" {return workspace.icon(for:.folder)}
@@ -101,13 +103,14 @@ struct DocumentRow:View {
                     Text(file.type=="alias" ? display(file.name):file.name)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength:2)
-                    EditionBadge(model:model,file:file)
+                    if update==nil {EditionBadge(model:model,file:file)}
                     SourceBadge(entry:file)
                     if !compact,let size=file.bytes {
                         Text(ByteCountFormatter.string(fromByteCount:Int64(size),countStyle:.file))
                             .font(.caption).foregroundStyle(.secondary).frame(width:63,alignment:.trailing)
                     }
-                    if !compact,let modified=file.modified {
+                    if let update {UpdateStamp(item:update)}
+                    else if !compact,let modified=file.modified {
                         Text(file.time88).help(modified.formatted())
                             .font(.caption).foregroundStyle(.secondary).frame(width:87,alignment:.trailing)
                     }
@@ -281,7 +284,9 @@ struct Documents:View {
     }
     var body:some View {
         VStack(spacing:0) {
-            if model.inFavoriteLibrary,let r=model.searchEngine {
+            if model.inUpdates {
+                RecentUpdates(model:model)
+            } else if model.inFavoriteLibrary,let r=model.searchEngine {
                 FavoriteLibrary(model:model,relation:r,graph:false)
             } else {
                 documentContents

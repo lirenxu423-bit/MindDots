@@ -203,7 +203,9 @@ extension Controller {
     }
     private func shortcutTarget()->Entry? {
         let target:Entry?
-        if model.inFavoriteLibrary {
+        if model.inUpdates {
+            target=model.updateSelection(model.hoveredFile ?? model.highlight)
+        }else if model.inFavoriteLibrary {
             target=model.favoriteSelection(model.hoveredFile ?? model.highlight)
         }else if browsing {
             let inspected=relation.graphMode ? relation.board.inspectID:nil
@@ -266,7 +268,7 @@ extension Controller {
         }
         if event.keyCode==53,event.window===window,relation.pane==nil,
            !(window.firstResponder is NSTextView),!popover.isShown,window.attachedSheet==nil,NSApp.modalWindow==nil {
-            if (!browsing || model.inFavoriteLibrary),model.highlight != nil {model.highlight=nil;return true}
+            if (!browsing || model.inUpdates || model.inFavoriteLibrary),model.highlight != nil {model.highlight=nil;return true}
             if browsing,!relation.graphMode,!relation.listPick.isEmpty {relation.listPick="";return true}
         }
         if event.keyCode==53,event.window===window,browsing,relation.graphMode,
@@ -275,8 +277,8 @@ extension Controller {
             if relation.board.pick != nil {relation.board.pick=nil;return true}
         }
         guard event.window===window,event.keyCode==49,!(window.firstResponder is NSTextView),!popover.isShown else{return false}
-        if model.inFavoriteLibrary {
-            guard let entry=model.favoriteSelection(model.hoveredFile ?? model.highlight),entry.previewable else{return false}
+        if model.inUpdates || model.inFavoriteLibrary {
+            guard let entry=shortcutTarget(),entry.previewable else{return false}
             if !event.isARepeat {showPreview(entry)}
             return true
         }

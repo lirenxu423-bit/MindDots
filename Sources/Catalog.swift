@@ -15,6 +15,7 @@ struct Entry: Identifiable {
     var externalURL:URL?
     var sourceBase:URL?
     var origin:Origin?
+    var created:Date?
 
 }
 
@@ -44,11 +45,11 @@ struct Index {
         let relative = url.path.dropFirst(root.path.count + 1)
         entries.append(Entry(identity:diskIdentity(url),path:String(relative),type:type,id:urls.count,name:url.lastPathComponent,
                              parent:String(relative.dropLast(url.lastPathComponent.count+1)),
-                             searchKey:normalized(String(relative)),modified:meta?.contentModificationDate,bytes:meta?.fileSize))
+                             searchKey:normalized(String(relative)),modified:meta?.contentModificationDate,bytes:meta?.fileSize,created:meta?.creationDate))
         urls.append(url)
     }
     mutating func scan() {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey,.isSymbolicLinkKey,.isAliasFileKey,.isPackageKey,.isRegularFileKey,.contentModificationDateKey,.fileSizeKey]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey,.isSymbolicLinkKey,.isAliasFileKey,.isPackageKey,.isRegularFileKey,.creationDateKey,.contentModificationDateKey,.fileSizeKey]
         for name in roots {
             let url = root.appendingPathComponent(name,isDirectory:true)
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
@@ -116,6 +117,8 @@ struct Catalog {
     var children=[String:[Entry]]()
     var counts=[String:Int]()
     var items=[Entry]()
+    var updates=[RecentUpdate]()
+    var todayUpdates=0
     var ordered=[Entry]()
     var lookup=[String:Entry]()
     var identities=[String:Entry]()
@@ -141,6 +144,9 @@ struct Catalog {
                 }
             }
         }
+        let now=Date(),calendar=Calendar.current
+        updates=RecentUpdate.collect(items,now:now,calendar:calendar)
+        todayUpdates=updates.prefix{calendar.isDate($0.time,inSameDayAs:now)}.count
         let order=["10_项目","20_经营与职责","30_知识与学习","40_工程入口","00_存入","00_待归位","90_归档"]
         children[roots[0]]?.sort{(order.firstIndex(of:$0.name) ?? 99) < (order.firstIndex(of:$1.name) ?? 99)}
     }
@@ -181,6 +187,14 @@ struct Catalog {
             if !testing && location != oldValue {
                 UserDefaults.standard.set([location.branch,location.sub],forKey:"LastLocation")
             }
+        }
+    }
+    @Published var updateFilter=UpdateFilter(){
+        didSet {
+            guard oldValue != updateFilter,branch==NavKey.updates else{return}
+            if batch.active {finishSelection()}
+            hoveredFile=nil
+            highlight=nil
         }
     }
     @Published var favoriteView=FavoriteViewState(){
@@ -291,6 +305,9 @@ struct Catalog {
                     return fresh.identity != file.identity || fresh.originalURL.path != file.originalURL.path
                 }) {self.finishSelection()}
                 self.catalog=next
+                if let day=self.updateFilter.day,!next.updates.contains(where:{$0.day==day}){
+                    self.updateFilter.day=nil
+                }
                 var saved=self.shelf
                 saved.reconcile(next)
                 // Mirror legacy file and folder shortcuts so every star and bulk
@@ -330,6 +347,7 @@ struct Catalog {
     }
     func choose(_ path:String, subfolder:Bool=false){
         exitFilter()
+        if path==NavKey.updates && !subfolder {updateFilter=UpdateFilter();hoveredFile=nil}
         if path==NavKey.favorites && !subfolder {resetFavorites()}
         highlight=nil
         let next=Location(branch:subfolder ? branch : path,sub:path)

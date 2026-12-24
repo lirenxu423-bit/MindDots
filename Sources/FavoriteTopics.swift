@@ -50,7 +50,7 @@ struct FavoriteActions:View {
                     else {model.closeShelf?();relation.pane = .save}
                 }
             }
-            if relation.rule.home && model.virtual && model.sub==model.branch && ![model.allKey,NavKey.recent,NavKey.favorites].contains(model.branch) && !model.branch.hasPrefix("@来源:") {
+            if relation.rule.home && model.virtual && model.sub==model.branch && ![model.allKey,NavKey.recent,NavKey.updates,NavKey.favorites].contains(model.branch) && !model.branch.hasPrefix("@来源:") {
                 let key=model.branch
                 action("「"+model.itemTitle(key)+"」","tag",model.focus.contains(key)){
                     model.setPinned(key,!model.focus.contains(key))

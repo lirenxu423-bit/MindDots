@@ -2,6 +2,7 @@ import SwiftUI
 
 // Virtual IDs are never passed to Finder. Sub-selections are real directory keys.
 enum NavKey {
+    static let updates="@更新"
     static let everywhere="@全库"
     static let favorites="@收藏", recent="@最近"
     static let defaultsKey="LibraryFocus82"
@@ -10,6 +11,7 @@ enum NavKey {
     static func title(_ id:String)->String {
         if id==everywhere{return "全部资料"}
         if id==favorites{return "我的收藏"}
+        if id==updates{return "最近更新"}
         if id==recent{return "最近使用"}
         if id.hasPrefix("@"),let i=id.firstIndex(of:":"){return String(id[id.index(after:i)...])}
         return display((id as NSString).lastPathComponent)
@@ -139,12 +141,16 @@ extension Model {
     func chooseMenu(_ key:String){
         learning.visit(key)
         choose(key)
-        if key.hasPrefix("@") && !key.hasPrefix("@来源:") && ![NavKey.favorites,NavKey.recent,NavKey.everywhere].contains(key) && !focus.contains(key) {
+        if key.hasPrefix("@") && !key.hasPrefix("@来源:") && ![NavKey.favorites,NavKey.recent,NavKey.updates,NavKey.everywhere].contains(key) && !focus.contains(key) {
             if !discovery.prefix(4).contains(key) {moreTopics=true}
         }
     }
     func virtualItems()->[Entry] {
         let all:[Entry]
+        if branch==NavKey.updates {
+            categoryCounts=[:]
+            return catalog.updates.map(\.file)
+        }
         if branch==NavKey.everywhere {
             all=catalog.items.filter{$0.path.hasPrefix(roots[0]+"/") || $0.isExternal}
         } else if branch.hasPrefix("@来源:"){
@@ -477,6 +483,9 @@ struct Sidebar:View {
                     Text("\(r.libraryCount)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }.tag(model.allKey).libraryDrop(model,model.catalog.folders[inbox].map(LibraryDrop.folder))
                     .help("拖入此处存入 00_存入，库外文件会复制导入")
+                line("最近更新","clock.arrow.circlepath",top:true)
+                    .badge(model.catalog.todayUpdates).tag(NavKey.updates)
+                    .help("近 7 天新增或修改的文件，数字为今天更新的文件数")
                 line("最近使用","clock",top:true).tag(NavKey.recent)
                 favoriteSection(rows)
                 line("智能发现","sparkles",top:true).padding(.top,7).selectionDisabled()
@@ -515,6 +524,8 @@ struct Sidebar:View {
             .modifier(TransientScrollIndicator())
             .environment(\.defaultMinListRowHeight,20)
             .onGeometryChange(for:Bool.self){$0.size.width<204}action:{narrow=$0}
+            .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)){_ in model.refresh()}
+            .onReceive(NotificationCenter.default.publisher(for:.NSSystemTimeZoneDidChange)){_ in model.refresh()}
             .onAppear{revealBranch()}.onChange(of:model.branch){_,_ in revealBranch()}
             Divider()
             Button{relation.pane = .settings}label:{line("设置","gearshape",top:true)}

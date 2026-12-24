@@ -198,6 +198,7 @@ struct FileUndo {
         return true
     }
     func selectionScope(visible:Bool)->[Entry]{
+        if model.inUpdates {return model.updateRows().map(\.file)}
         if model.inFavoriteLibrary {return model.favoriteResults.compactMap(\.file)}
         let r=relation
         if !browsing {
@@ -212,6 +213,7 @@ struct FileUndo {
         })
     }
     func singleSelection()->Entry?{
+        if model.inUpdates {return model.updateSelection(model.highlight)}
         if model.inFavoriteLibrary {return model.favoriteSelection(model.highlight)}
         if !browsing {return model.highlight.flatMap{model.catalog.lookup[$0]}}
         let r=relation

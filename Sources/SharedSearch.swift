@@ -49,6 +49,10 @@ extension Controller {
     func submitSearch(){
         let r=relation,q=r.rule
         guard !q.query.isEmpty,!r.searching,!r.authorizing else{return}
+        if model.inUpdates {
+            if let file=model.updateRows().first?.file {model.act(file)}
+            return
+        }
         model.learning.reflection.search(browsing)
         if r.autoAnalyze {
             window.makeFirstResponder(nil)
